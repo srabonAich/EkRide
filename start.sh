@@ -12,6 +12,8 @@ if [ -f "$PROJECT_DIR/.env" ]; then
     set +a
 fi
 
+export PATH="$HOME/.local/bin:$PATH"
+
 SERVER_PORT="${SERVER_PORT:-8080}"
 FRONTEND_PORT="${FRONTEND_PORT:-3000}"
 DB_PORT="${DB_PORT:-5434}"
@@ -46,15 +48,32 @@ echo "Backend process launched (PID: $BACKEND_PID, Log: logs/backend.log)"
 
 # Wait for backend to respond
 echo -n "Waiting for backend to be online"
+BACKEND_ONLINE=false
 for i in {1..40}; do
     if curl -s -I "http://localhost:${SERVER_PORT}/api/v1/routes/autocomplete?query=test" >/dev/null 2>&1; then
         echo " ✓"
         echo "✓ Backend is online on http://localhost:${SERVER_PORT}"
+        BACKEND_ONLINE=true
         break
+    fi
+    if ! kill -0 $BACKEND_PID 2>/dev/null; then
+        echo " ❌"
+        echo "❌ Backend process exited prematurely!"
+        echo "Check logs/backend.log for error details:"
+        tail -n 25 "$PROJECT_DIR/logs/backend.log"
+        exit 1
     fi
     echo -n "."
     sleep 1
 done
+
+if [ "$BACKEND_ONLINE" = false ]; then
+    echo " ❌"
+    echo "❌ Backend failed to respond within 40 seconds!"
+    echo "Check logs/backend.log for error details:"
+    tail -n 25 "$PROJECT_DIR/logs/backend.log"
+    exit 1
+fi
 
 # 4. Start Frontend
 echo "[3/3] Starting Frontend Web Server on http://localhost:${FRONTEND_PORT}..."
