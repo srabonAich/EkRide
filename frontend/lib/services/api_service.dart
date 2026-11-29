@@ -270,6 +270,15 @@ class ApiService {
     throw Exception(data['message'] ?? 'Failed to load conversation for ride #$rideId');
   }
 
+  Future<ConversationSummary> joinTestRide(int rideId) async {
+    final response = await http.post(Uri.parse('$baseUrl/conversations/join-test-ride/$rideId'), headers: _headers);
+    final data = jsonDecode(response.body);
+    if (response.statusCode == 200 && data['success'] == true) {
+      return ConversationSummary.fromJson(data['data']);
+    }
+    throw Exception(data['message'] ?? 'Failed to join test ride #$rideId');
+  }
+
   Future<List<ChatMessage>> getMessages(int conversationId, {int page = 0, int size = 40}) async {
     final response = await http.get(
       Uri.parse('$baseUrl/conversations/$conversationId/messages?page=$page&size=$size'),

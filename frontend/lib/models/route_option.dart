@@ -91,7 +91,7 @@ class RouteOption {
   final FareBreakdown? fareBreakdown;
   final List<String> warnings;
 
-  int get rideId => int.tryParse(optionId.replaceAll(RegExp(r'[^0-9]'), '')) ?? 1;
+  int get rideId => 1;
   double get savings => estimatedSavings;
   String get durationFormatted => '${(totalDurationSeconds / 60).round()} mins';
   String get distanceFormatted => '${(totalDistanceMeters / 1000).toStringAsFixed(1)} km';

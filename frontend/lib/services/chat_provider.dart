@@ -130,6 +130,28 @@ class ChatProvider extends ChangeNotifier {
     }
   }
 
+  Future<void> joinTestRide(int rideId) async {
+    _isLoadingConversations = true;
+    _errorMessage = null;
+    notifyListeners();
+
+    try {
+      final summary = await apiService.joinTestRide(rideId);
+      final existingIndex = _conversations.indexWhere((c) => c.id == summary.id);
+      if (existingIndex >= 0) {
+        _conversations[existingIndex] = summary;
+      } else {
+        _conversations.insert(0, summary);
+      }
+      _isLoadingConversations = false;
+      await selectConversation(summary);
+    } catch (e) {
+      _isLoadingConversations = false;
+      _errorMessage = e.toString().replaceAll('Exception: ', '');
+      notifyListeners();
+    }
+  }
+
   Future<bool> sendMessage(String content) async {
     if (_activeConversation == null) return false;
     final trimmed = content.trim();

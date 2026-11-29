@@ -42,6 +42,15 @@ public class ChatController {
         return ResponseEntity.ok(ApiResponse.ok("Conversation loaded", dto));
     }
 
+    @PostMapping("/join-test-ride/{rideId}")
+    public ResponseEntity<ApiResponse<ConversationSummaryDto>> joinTestRide(
+            @PathVariable Long rideId,
+            @AuthenticationPrincipal CustomUserDetails userDetails) {
+        conversationService.addParticipantToRide(rideId, userDetails.getId());
+        ConversationSummaryDto dto = conversationService.getConversationByRideId(rideId, userDetails.getId());
+        return ResponseEntity.ok(ApiResponse.ok("Joined ride chat successfully", dto));
+    }
+
     @GetMapping("/{conversationId}/messages")
     public ResponseEntity<ApiResponse<List<MessageDto>>> getMessages(
             @PathVariable Long conversationId,

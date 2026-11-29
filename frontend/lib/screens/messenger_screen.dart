@@ -87,6 +87,18 @@ class _MessengerScreenState extends State<MessengerScreen> {
           ],
         ),
         actions: [
+          ElevatedButton.icon(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppTheme.primary,
+              foregroundColor: Colors.black,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            ),
+            icon: const Icon(Icons.flash_on_rounded, size: 16),
+            label: const Text('Test Ride #1 Chat', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+            onPressed: () => chat.joinTestRide(1),
+          ),
+          const SizedBox(width: 8),
           IconButton(
             icon: const Icon(Icons.refresh_rounded),
             tooltip: 'Refresh Conversations',
@@ -241,6 +253,21 @@ class _MessengerScreenState extends State<MessengerScreen> {
                 'When you request or confirm a ride, your verified chat room appears here automatically.',
                 textAlign: TextAlign.center,
                 style: TextStyle(color: AppTheme.getTextMuted(isDark), fontSize: 11.5),
+              ),
+              const SizedBox(height: 16),
+              ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppTheme.primary,
+                  foregroundColor: Colors.black,
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                ),
+                icon: const Icon(Icons.group_add_rounded, size: 18),
+                label: const Text(
+                  'Join Campus Ride #1 Chat (Test Mode)',
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                ),
+                onPressed: () => chat.joinTestRide(1),
               ),
             ],
           ),

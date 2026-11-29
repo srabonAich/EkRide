@@ -1039,10 +1039,21 @@ class _MainScreenState extends State<MainScreen> {
                             SnackBar(
                               backgroundColor: AppTheme.primary,
                               behavior: SnackBarBehavior.floating,
+                              duration: const Duration(seconds: 6),
                               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                               content: Text(
                                 appSettings.tr('booking_success', {'title': ride.selectedOption!.title}),
                                 style: const TextStyle(color: Colors.black, fontWeight: FontWeight.bold),
+                              ),
+                              action: SnackBarAction(
+                                label: 'Open Chat',
+                                textColor: Colors.black,
+                                onPressed: () {
+                                  Navigator.push(
+                                    context,
+                                    MaterialPageRoute(builder: (_) => const MessengerScreen(initialRideId: 1)),
+                                  );
+                                },
                               ),
                             ),
                           );
