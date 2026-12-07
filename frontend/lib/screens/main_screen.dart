@@ -9,6 +9,7 @@ import 'package:ekride_frontend/screens/messenger_screen.dart';
 import 'package:ekride_frontend/widgets/interactive_map_view.dart';
 import 'package:ekride_frontend/widgets/route_option_card.dart';
 import 'package:ekride_frontend/widgets/fare_breakdown_dialog.dart';
+import 'package:ekride_frontend/widgets/user_avatar.dart';
 import 'package:ekride_frontend/screens/my_bookings_screen.dart';
 import 'package:ekride_frontend/screens/profile_screen.dart';
 import 'package:ekride_frontend/screens/driver_screen.dart';
@@ -500,13 +501,12 @@ class _MainScreenState extends State<MainScreen> {
               ),
               child: Row(
                 children: [
-                  CircleAvatar(
+                  UserAvatar(
+                    fullName: auth.currentUser?.fullName ?? 'U',
+                    profilePhotoUrl: auth.currentUser?.profilePhotoUrl,
                     radius: 12,
                     backgroundColor: AppTheme.violet.withValues(alpha: 0.25),
-                    child: Text(
-                      auth.currentUser?.fullName.isNotEmpty == true ? auth.currentUser!.fullName[0] : 'U',
-                      style: const TextStyle(color: AppTheme.violetLight, fontWeight: FontWeight.bold, fontSize: 12),
-                    ),
+                    textColor: AppTheme.violetLight,
                   ),
                   const SizedBox(width: 7),
                   Text(
@@ -523,7 +523,10 @@ class _MainScreenState extends State<MainScreen> {
           IconButton(
             tooltip: isBn ? 'লগআউট' : 'Sign Out',
             icon: const Icon(Icons.logout_rounded, color: AppTheme.danger, size: 18),
-            onPressed: () => auth.logout(),
+            onPressed: () {
+              auth.logout();
+              Navigator.of(context).popUntil((route) => route.isFirst);
+            },
           ),
           const SizedBox(width: 12),
         ],

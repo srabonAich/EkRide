@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 import 'package:ekride_frontend/models/user.dart';
 import 'package:ekride_frontend/models/place.dart';
@@ -8,14 +10,38 @@ import 'package:ekride_frontend/models/booking.dart';
 import 'package:ekride_frontend/models/chat_message.dart';
 import 'package:ekride_frontend/models/conversation.dart';
 
+class ApiException implements Exception {
+  final String message;
+  final int? statusCode;
+
+  ApiException(this.message, {this.statusCode});
+
+  @override
+  String toString() => message;
+}
+
 class ApiService {
   static const String baseUrl = 'http://localhost:8080/api/v1';
+  static const Duration _requestTimeout = Duration(seconds: 12);
+
+  static String get originUrl => Uri.parse(baseUrl).origin;
+
+  static String? resolveMediaUrl(String? path) {
+    if (path == null || path.trim().isEmpty) return null;
+    final trimmed = path.trim();
+    if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+      return trimmed;
+    }
+    return trimmed.startsWith('/') ? '$originUrl$trimmed' : '$originUrl/$trimmed';
+  }
 
   String? _token;
 
   void setToken(String? token) {
     _token = token;
   }
+
+  String? get token => _token;
 
   Map<String, String> get _headers {
     final map = {'Content-Type': 'application/json'};
@@ -25,17 +51,78 @@ class ApiService {
     return map;
   }
 
-  Future<Map<String, dynamic>> login(String email, String password) async {
-    final response = await http.post(
-      Uri.parse('$baseUrl/auth/login'),
-      headers: {'Content-Type': 'application/json'},
-      body: jsonEncode({'email': email, 'password': password}),
-    );
-    final data = jsonDecode(response.body);
-    if (response.statusCode >= 200 && response.statusCode < 300 && data['success'] == true) {
-      return data['data'];
+  Map<String, dynamic> _decodeJsonObject(http.Response response) {
+    if (response.body.isEmpty) {
+      return {};
     }
-    throw Exception(data['message'] ?? 'Login failed');
+    try {
+      final decoded = jsonDecode(response.body);
+      if (decoded is Map<String, dynamic>) {
+        return decoded;
+      }
+    } catch (_) {
+      // Handled below via status-aware fallback message.
+    }
+    throw ApiException(
+      'Unexpected server response (HTTP ${response.statusCode}).',
+      statusCode: response.statusCode,
+    );
+  }
+
+  String _extractErrorMessage(
+    http.Response response,
+    Map<String, dynamic> data,
+    String fallback,
+  ) {
+    final msg = data['message'];
+    if (msg is String && msg.trim().isNotEmpty) {
+      return msg.trim();
+    }
+    final nested = data['data'];
+    if (nested is Map && nested.isNotEmpty) {
+      final first = nested.values.first;
+      if (first is String && first.trim().isNotEmpty) {
+        return first.trim();
+      }
+    }
+    if (response.statusCode == 401) {
+      return 'Invalid credentials or expired session.';
+    }
+    if (response.statusCode >= 500) {
+      return 'Server error (HTTP ${response.statusCode}). Please try again.';
+    }
+    return fallback;
+  }
+
+  Future<http.Response> _perform(Future<http.Response> Function() request) async {
+    try {
+      return await request().timeout(_requestTimeout);
+    } on TimeoutException {
+      throw ApiException('Connection timed out. Please check that the backend is running.');
+    } on http.ClientException {
+      throw ApiException('Cannot reach the EkRide backend server on localhost:8080.');
+    }
+  }
+
+  Future<Map<String, dynamic>> login(String email, String password) async {
+    final response = await _perform(
+      () => http.post(
+        Uri.parse('$baseUrl/auth/login'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({'email': email.trim(), 'password': password}),
+      ),
+    );
+    final data = _decodeJsonObject(response);
+    if (response.statusCode >= 200 &&
+        response.statusCode < 300 &&
+        data['success'] == true &&
+        data['data'] is Map<String, dynamic>) {
+      return data['data'] as Map<String, dynamic>;
+    }
+    throw ApiException(
+      _extractErrorMessage(response, data, 'Login failed'),
+      statusCode: response.statusCode,
+    );
   }
 
   Future<Map<String, dynamic>> register({
@@ -47,46 +134,162 @@ class ApiService {
     String? studentId,
     String role = 'PASSENGER',
   }) async {
-    final response = await http.post(
-      Uri.parse('$baseUrl/auth/register'),
-      headers: {'Content-Type': 'application/json'},
-      body: jsonEncode({
-        'email': email,
-        'password': password,
-        'fullName': fullName,
-        'phone': phone,
-        'university': university,
-        'studentId': studentId,
-        'role': role,
-      }),
-    );
-    final data = jsonDecode(response.body);
-    if (response.statusCode >= 200 && response.statusCode < 300 && data['success'] == true) {
-      return data['data'];
+    final payload = <String, dynamic>{
+      'email': email.trim(),
+      'password': password,
+      'fullName': fullName.trim(),
+      'role': role,
+    };
+    if (phone != null && phone.trim().isNotEmpty) {
+      payload['phone'] = phone.trim();
     }
-    throw Exception(data['message'] ?? 'Registration failed');
+    if (university != null && university.trim().isNotEmpty) {
+      payload['university'] = university.trim();
+    }
+    if (studentId != null && studentId.trim().isNotEmpty) {
+      payload['studentId'] = studentId.trim();
+    }
+
+    final response = await _perform(
+      () => http.post(
+        Uri.parse('$baseUrl/auth/register'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode(payload),
+      ),
+    );
+    final data = _decodeJsonObject(response);
+    if (response.statusCode >= 200 &&
+        response.statusCode < 300 &&
+        data['success'] == true &&
+        data['data'] is Map<String, dynamic>) {
+      return data['data'] as Map<String, dynamic>;
+    }
+    throw ApiException(
+      _extractErrorMessage(response, data, 'Registration failed'),
+      statusCode: response.statusCode,
+    );
   }
 
   Future<User> getProfile() async {
-    final response = await http.get(Uri.parse('$baseUrl/users/me'), headers: _headers);
-    final data = jsonDecode(response.body);
-    if (response.statusCode == 200 && data['success'] == true) {
-      return User.fromJson(data['data']);
+    final response = await _perform(
+      () => http.get(Uri.parse('$baseUrl/users/me'), headers: _headers),
+    );
+    final data = _decodeJsonObject(response);
+    if (response.statusCode == 200 &&
+        data['success'] == true &&
+        data['data'] is Map<String, dynamic>) {
+      return User.fromJson(data['data'] as Map<String, dynamic>);
     }
-    throw Exception(data['message'] ?? 'Failed to load profile');
+    throw ApiException(
+      _extractErrorMessage(response, data, 'Failed to load profile'),
+      statusCode: response.statusCode,
+    );
+  }
+
+  Future<User> updateProfile({
+    required String fullName,
+    String? phone,
+    String? university,
+    String? studentId,
+    String? gender,
+    String? bio,
+    String? emergencyContact,
+  }) async {
+    final payload = <String, dynamic>{
+      'fullName': fullName.trim(),
+    };
+    if (phone != null) payload['phone'] = phone.trim();
+    if (university != null) payload['university'] = university.trim();
+    if (studentId != null) payload['studentId'] = studentId.trim();
+    if (gender != null) payload['gender'] = gender.trim();
+    if (bio != null) payload['bio'] = bio.trim();
+    if (emergencyContact != null) {
+      payload['emergencyContact'] = emergencyContact.trim();
+    }
+
+    final response = await _perform(
+      () => http.put(
+        Uri.parse('$baseUrl/users/me'),
+        headers: _headers,
+        body: jsonEncode(payload),
+      ),
+    );
+    final data = _decodeJsonObject(response);
+    if (response.statusCode == 200 &&
+        data['success'] == true &&
+        data['data'] is Map<String, dynamic>) {
+      return User.fromJson(data['data'] as Map<String, dynamic>);
+    }
+    throw ApiException(
+      _extractErrorMessage(response, data, 'Failed to update profile'),
+      statusCode: response.statusCode,
+    );
+  }
+
+  Future<User> uploadProfilePhoto({
+    required Uint8List bytes,
+    required String filename,
+  }) async {
+    final request = http.MultipartRequest(
+      'POST',
+      Uri.parse('$baseUrl/users/me/photo'),
+    );
+    if (_token != null && _token!.isNotEmpty) {
+      request.headers['Authorization'] = 'Bearer $_token';
+    }
+    request.files.add(
+      http.MultipartFile.fromBytes('file', bytes, filename: filename),
+    );
+
+    final response = await _perform(
+      () async => http.Response.fromStream(await request.send()),
+    );
+    final data = _decodeJsonObject(response);
+    if (response.statusCode == 200 &&
+        data['success'] == true &&
+        data['data'] is Map<String, dynamic>) {
+      return User.fromJson(data['data'] as Map<String, dynamic>);
+    }
+    throw ApiException(
+      _extractErrorMessage(response, data, 'Failed to upload profile photo'),
+      statusCode: response.statusCode,
+    );
+  }
+
+  Future<User> deleteProfilePhoto() async {
+    final response = await _perform(
+      () => http.delete(Uri.parse('$baseUrl/users/me/photo'), headers: _headers),
+    );
+    final data = _decodeJsonObject(response);
+    if (response.statusCode == 200 &&
+        data['success'] == true &&
+        data['data'] is Map<String, dynamic>) {
+      return User.fromJson(data['data'] as Map<String, dynamic>);
+    }
+    throw ApiException(
+      _extractErrorMessage(response, data, 'Failed to remove profile photo'),
+      statusCode: response.statusCode,
+    );
   }
 
   Future<User> switchRole(String newRole) async {
-    final response = await http.post(
-      Uri.parse('$baseUrl/users/switch-role'),
-      headers: _headers,
-      body: jsonEncode({'role': newRole}),
+    final response = await _perform(
+      () => http.post(
+        Uri.parse('$baseUrl/users/switch-role'),
+        headers: _headers,
+        body: jsonEncode({'role': newRole}),
+      ),
     );
-    final data = jsonDecode(response.body);
-    if (response.statusCode == 200 && data['success'] == true) {
-      return User.fromJson(data['data']);
+    final data = _decodeJsonObject(response);
+    if (response.statusCode == 200 &&
+        data['success'] == true &&
+        data['data'] is Map<String, dynamic>) {
+      return User.fromJson(data['data'] as Map<String, dynamic>);
     }
-    throw Exception(data['message'] ?? 'Failed to switch role');
+    throw ApiException(
+      _extractErrorMessage(response, data, 'Failed to switch role'),
+      statusCode: response.statusCode,
+    );
   }
 
   Future<List<PlacePrediction>> autocomplete(String query) async {

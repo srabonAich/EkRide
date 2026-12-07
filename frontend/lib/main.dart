@@ -17,6 +17,8 @@ void main() {
 class EkRideApp extends StatelessWidget {
   const EkRideApp({super.key});
 
+  static final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
+
   @override
   Widget build(BuildContext context) {
     final apiService = ApiService();
@@ -27,7 +29,9 @@ class EkRideApp extends StatelessWidget {
         Provider<ApiService>.value(value: apiService),
         Provider<ChatSocketService>.value(value: socketService),
         ChangeNotifierProvider(create: (_) => AppSettingsProvider()),
-        ChangeNotifierProvider(create: (_) => AuthProvider(apiService)),
+        ChangeNotifierProvider(
+          create: (_) => AuthProvider(apiService)..restoreSession(),
+        ),
         ChangeNotifierProvider(create: (_) => RideProvider(apiService)),
         ChangeNotifierProxyProvider<AuthProvider, ChatProvider>(
           create: (ctx) => ChatProvider(
@@ -47,12 +51,13 @@ class EkRideApp extends StatelessWidget {
       child: Consumer<AppSettingsProvider>(
         builder: (context, appSettings, _) {
           return MaterialApp(
+            navigatorKey: _navigatorKey,
             title: appSettings.isBangla ? 'একরাইড - স্মার্ট স্টুডেন্ট রাইড-শেয়ারিং' : 'EkRide - Smart Student Ride-Sharing',
             debugShowCheckedModeBanner: false,
             theme: AppTheme.lightTheme,
             darkTheme: AppTheme.darkTheme,
             themeMode: appSettings.themeMode,
-            home: const AppRoot(),
+            home: AppRoot(navigatorKey: _navigatorKey),
           );
         },
       ),
@@ -61,11 +66,31 @@ class EkRideApp extends StatelessWidget {
 }
 
 class AppRoot extends StatelessWidget {
-  const AppRoot({super.key});
+  final GlobalKey<NavigatorState>? navigatorKey;
+
+  const AppRoot({super.key, this.navigatorKey});
 
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
-    return auth.isAuthenticated ? const MainScreen() : const AuthScreen();
+    if (auth.isInitializing) {
+      final isDark = context.watch<AppSettingsProvider>().isDarkMode;
+      return Scaffold(
+        backgroundColor: AppTheme.getBackground(isDark),
+        body: const Center(
+          child: CircularProgressIndicator(color: AppTheme.primary),
+        ),
+      );
+    }
+    if (!auth.isAuthenticated) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final nav = navigatorKey?.currentState;
+        if (nav != null && nav.canPop()) {
+          nav.popUntil((route) => route.isFirst);
+        }
+      });
+      return const AuthScreen();
+    }
+    return const MainScreen();
   }
 }

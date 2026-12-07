@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:ekride_frontend/core/phone_validator.dart';
 import 'package:ekride_frontend/core/theme.dart';
 import 'package:ekride_frontend/services/app_settings_provider.dart';
 import 'package:ekride_frontend/services/auth_provider.dart';
@@ -12,25 +13,104 @@ class AuthScreen extends StatefulWidget {
 }
 
 class _AuthScreenState extends State<AuthScreen> with SingleTickerProviderStateMixin {
-  late TabController _tabController;
+  static final RegExp _emailRegex = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
 
-  // Login Controllers
-  final _loginEmailController = TextEditingController(text: 'teststudent@univ.edu');
-  final _loginPassController = TextEditingController(text: 'password123');
+  late final TabController _tabController;
+
+  // Login Controllers (no prefilled dummy credentials)
+  final _loginEmailController = TextEditingController();
+  final _loginPassController = TextEditingController();
+  bool _obscureLoginPass = true;
 
   // Register Controllers
   final _regNameController = TextEditingController();
   final _regEmailController = TextEditingController();
   final _regPassController = TextEditingController();
   final _regPhoneController = TextEditingController();
-  final _regUnivController = TextEditingController(text: 'University of Dhaka');
+  final _regUnivController = TextEditingController();
   final _regStudentIdController = TextEditingController();
-  final String _selectedRole = 'PASSENGER';
+  bool _obscureRegPass = true;
+  String _selectedRole = 'PASSENGER';
 
   @override
   void initState() {
     super.initState();
     _tabController = TabController(length: 2, vsync: this);
+    _tabController.addListener(() {
+      if (!_tabController.indexIsChanging && mounted) {
+        context.read<AuthProvider>().clearError();
+        setState(() {});
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _tabController.dispose();
+    _loginEmailController.dispose();
+    _loginPassController.dispose();
+    _regNameController.dispose();
+    _regEmailController.dispose();
+    _regPassController.dispose();
+    _regPhoneController.dispose();
+    _regUnivController.dispose();
+    _regStudentIdController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submitLogin(AuthProvider auth) async {
+    if (auth.isLoading) return;
+    final email = _loginEmailController.text.trim();
+    final password = _loginPassController.text;
+
+    if (email.isEmpty || !_emailRegex.hasMatch(email)) {
+      auth.setValidationError('Please enter a valid email address.');
+      return;
+    }
+    if (password.isEmpty) {
+      auth.setValidationError('Please enter your password.');
+      return;
+    }
+
+    await auth.login(email, password);
+  }
+
+  Future<void> _submitRegister(AuthProvider auth) async {
+    if (auth.isLoading) return;
+    final fullName = _regNameController.text.trim();
+    final email = _regEmailController.text.trim();
+    final password = _regPassController.text;
+    final phone = _regPhoneController.text.trim();
+    final university = _regUnivController.text.trim();
+    final studentId = _regStudentIdController.text.trim();
+
+    if (fullName.length < 2) {
+      auth.setValidationError('Full name must be at least 2 characters.');
+      return;
+    }
+    if (email.isEmpty || !_emailRegex.hasMatch(email)) {
+      auth.setValidationError('Please enter a valid email address.');
+      return;
+    }
+    if (password.length < 6) {
+      auth.setValidationError('Password must be at least 6 characters.');
+      return;
+    }
+    final phoneError = PhoneValidator.validateOptionalBangladeshPhone(phone);
+    if (phoneError != null) {
+      auth.setValidationError(phoneError);
+      return;
+    }
+
+    await auth.register(
+      email: email,
+      password: password,
+      fullName: fullName,
+      phone: phone.isEmpty ? null : phone,
+      university: university.isEmpty ? null : university,
+      studentId: studentId.isEmpty ? null : studentId,
+      role: _selectedRole,
+    );
   }
 
   @override
@@ -74,7 +154,6 @@ class _AuthScreenState extends State<AuthScreen> with SingleTickerProviderStateM
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    // Language Switcher Pill
                     InkWell(
                       onTap: () => appSettings.toggleLanguage(),
                       borderRadius: BorderRadius.circular(20),
@@ -95,8 +174,6 @@ class _AuthScreenState extends State<AuthScreen> with SingleTickerProviderStateM
                         ),
                       ),
                     ),
-
-                    // Theme Toggle Button
                     IconButton(
                       tooltip: isDark ? appSettings.tr('theme_light') : appSettings.tr('theme_dark'),
                       icon: Icon(
@@ -157,23 +234,30 @@ class _AuthScreenState extends State<AuthScreen> with SingleTickerProviderStateM
                 const SizedBox(height: 24),
 
                 // Tab Bar
-                Container(
-                  decoration: BoxDecoration(
-                    color: AppTheme.getSurfaceLight(isDark),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: TabBar(
-                    controller: _tabController,
-                    indicatorColor: AppTheme.primary,
-                    indicatorSize: TabBarIndicatorSize.tab,
-                    indicatorWeight: 3,
-                    labelColor: AppTheme.primary,
-                    unselectedLabelColor: textSecondary,
-                    labelStyle: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
-                    tabs: [
-                      Tab(text: appSettings.tr('sign_in')),
-                      Tab(text: appSettings.tr('register_account')),
-                    ],
+                IgnorePointer(
+                  ignoring: auth.isLoading,
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: AppTheme.getSurfaceLight(isDark),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: TabBar(
+                      controller: _tabController,
+                      indicatorColor: AppTheme.primary,
+                      indicatorSize: TabBarIndicatorSize.tab,
+                      indicatorWeight: 3,
+                      labelColor: AppTheme.primary,
+                      unselectedLabelColor: textSecondary,
+                      labelStyle: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
+                      onTap: (_) {
+                        auth.clearError();
+                        setState(() {});
+                      },
+                      tabs: [
+                        Tab(text: appSettings.tr('sign_in')),
+                        Tab(text: appSettings.tr('register_account')),
+                      ],
+                    ),
                   ),
                 ),
                 const SizedBox(height: 20),
@@ -201,127 +285,10 @@ class _AuthScreenState extends State<AuthScreen> with SingleTickerProviderStateM
                     ),
                   ),
 
-                SizedBox(
-                  height: 330,
-                  child: TabBarView(
-                    controller: _tabController,
-                    children: [
-                      // Sign In View
-                      Column(
-                        children: [
-                          _buildTextField(_loginEmailController, appSettings.tr('email_hint'), Icons.email_outlined, isDark),
-                          const SizedBox(height: 16),
-                          _buildTextField(_loginPassController, appSettings.tr('password_hint'), Icons.lock_outline, isDark, isObscure: true),
-                          const SizedBox(height: 22),
-                          SizedBox(
-                            width: double.infinity,
-                            height: 48,
-                            child: ElevatedButton(
-                              onPressed: auth.isLoading
-                                  ? null
-                                  : () async {
-                                      await auth.login(
-                                        _loginEmailController.text.trim(),
-                                        _loginPassController.text.trim(),
-                                      );
-                                    },
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: AppTheme.primary,
-                                foregroundColor: Colors.black,
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                              ),
-                              child: auth.isLoading
-                                  ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.black))
-                                  : Text(
-                                      appSettings.tr('sign_in_btn'),
-                                      style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15),
-                                    ),
-                            ),
-                          ),
-                          const SizedBox(height: 14),
-
-                          // 1-Tap Quick Demo Sign In Button
-                          InkWell(
-                            onTap: () async {
-                              _loginEmailController.text = 'teststudent@univ.edu';
-                              _loginPassController.text = 'password123';
-                              await auth.login('teststudent@univ.edu', 'password123');
-                            },
-                            borderRadius: BorderRadius.circular(10),
-                            child: Container(
-                              width: double.infinity,
-                              padding: const EdgeInsets.symmetric(vertical: 9),
-                              decoration: BoxDecoration(
-                                color: AppTheme.getSurfaceLight(isDark),
-                                borderRadius: BorderRadius.circular(10),
-                                border: Border.all(color: border),
-                              ),
-                              child: Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  const Icon(Icons.bolt_rounded, color: AppTheme.accent, size: 16),
-                                  const SizedBox(width: 6),
-                                  Text(
-                                    appSettings.tr('demo_login_btn'),
-                                    style: TextStyle(color: textSecondary, fontSize: 12, fontWeight: FontWeight.w700),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-
-                      // Register View
-                      SingleChildScrollView(
-                        child: Column(
-                          children: [
-                            _buildTextField(_regNameController, appSettings.tr('fullname_hint'), Icons.person_outline, isDark),
-                            const SizedBox(height: 12),
-                            _buildTextField(_regEmailController, appSettings.tr('campus_email_hint'), Icons.email_outlined, isDark),
-                            const SizedBox(height: 12),
-                            _buildTextField(_regPassController, appSettings.tr('password_hint'), Icons.lock_outline, isDark, isObscure: true),
-                            const SizedBox(height: 12),
-                            _buildTextField(_regUnivController, appSettings.tr('university_hint'), Icons.school_outlined, isDark),
-                            const SizedBox(height: 12),
-                            _buildTextField(_regStudentIdController, appSettings.tr('student_id_hint'), Icons.badge_outlined, isDark),
-                            const SizedBox(height: 16),
-                            SizedBox(
-                              width: double.infinity,
-                              height: 48,
-                              child: ElevatedButton(
-                                onPressed: auth.isLoading
-                                    ? null
-                                    : () async {
-                                        await auth.register(
-                                          email: _regEmailController.text.trim(),
-                                          password: _regPassController.text.trim(),
-                                          fullName: _regNameController.text.trim(),
-                                          phone: _regPhoneController.text.trim(),
-                                          university: _regUnivController.text.trim(),
-                                          studentId: _regStudentIdController.text.trim(),
-                                          role: _selectedRole,
-                                        );
-                                      },
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: AppTheme.primary,
-                                  foregroundColor: Colors.black,
-                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                                ),
-                                child: auth.isLoading
-                                    ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.black))
-                                    : Text(
-                                        appSettings.tr('create_account_btn'),
-                                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
-                                      ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
+                if (_tabController.index == 0)
+                  _buildLoginView(auth, appSettings, isDark)
+                else
+                  _buildRegisterView(auth, appSettings, isDark, textSecondary),
               ],
             ),
           ),
@@ -330,7 +297,228 @@ class _AuthScreenState extends State<AuthScreen> with SingleTickerProviderStateM
     );
   }
 
-  Widget _buildTextField(TextEditingController controller, String hint, IconData icon, bool isDark, {bool isObscure = false}) {
+  Widget _buildLoginView(AuthProvider auth, AppSettingsProvider appSettings, bool isDark) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _buildTextField(
+          _loginEmailController,
+          appSettings.tr('email_hint'),
+          Icons.email_outlined,
+          isDark,
+          enabled: !auth.isLoading,
+          keyboardType: TextInputType.emailAddress,
+          onSubmitted: (_) => _submitLogin(auth),
+        ),
+        const SizedBox(height: 14),
+        _buildTextField(
+          _loginPassController,
+          appSettings.tr('password_hint'),
+          Icons.lock_outline,
+          isDark,
+          enabled: !auth.isLoading,
+          isObscure: _obscureLoginPass,
+          onToggleObscure: () => setState(() => _obscureLoginPass = !_obscureLoginPass),
+          onSubmitted: (_) => _submitLogin(auth),
+        ),
+        const SizedBox(height: 22),
+        SizedBox(
+          width: double.infinity,
+          height: 48,
+          child: ElevatedButton(
+            onPressed: auth.isLoading ? null : () => _submitLogin(auth),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppTheme.primary,
+              foregroundColor: Colors.black,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            ),
+            child: auth.isLoading
+                ? const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2, color: Colors.black),
+                  )
+                : Text(
+                    appSettings.tr('sign_in_btn'),
+                    style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15),
+                  ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildRegisterView(
+    AuthProvider auth,
+    AppSettingsProvider appSettings,
+    bool isDark,
+    Color textSecondary,
+  ) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _buildTextField(
+          _regNameController,
+          appSettings.tr('fullname_hint'),
+          Icons.person_outline,
+          isDark,
+          enabled: !auth.isLoading,
+        ),
+        const SizedBox(height: 12),
+        _buildTextField(
+          _regEmailController,
+          appSettings.tr('campus_email_hint'),
+          Icons.email_outlined,
+          isDark,
+          enabled: !auth.isLoading,
+          keyboardType: TextInputType.emailAddress,
+        ),
+        const SizedBox(height: 12),
+        _buildTextField(
+          _regPassController,
+          appSettings.tr('password_hint'),
+          Icons.lock_outline,
+          isDark,
+          enabled: !auth.isLoading,
+          isObscure: _obscureRegPass,
+          onToggleObscure: () => setState(() => _obscureRegPass = !_obscureRegPass),
+        ),
+        const SizedBox(height: 12),
+        _buildTextField(
+          _regPhoneController,
+          appSettings.tr('phone_hint'),
+          Icons.phone_outlined,
+          isDark,
+          enabled: !auth.isLoading,
+          keyboardType: TextInputType.phone,
+        ),
+        const SizedBox(height: 12),
+        _buildTextField(
+          _regUnivController,
+          appSettings.tr('university_hint'),
+          Icons.school_outlined,
+          isDark,
+          enabled: !auth.isLoading,
+        ),
+        const SizedBox(height: 12),
+        _buildTextField(
+          _regStudentIdController,
+          appSettings.tr('student_id_hint'),
+          Icons.badge_outlined,
+          isDark,
+          enabled: !auth.isLoading,
+        ),
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            Expanded(
+              child: _buildRoleChip(
+                label: appSettings.tr('role_passenger'),
+                value: 'PASSENGER',
+                icon: Icons.person_outline,
+                isDark: isDark,
+                textSecondary: textSecondary,
+                enabled: !auth.isLoading,
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: _buildRoleChip(
+                label: appSettings.tr('role_driver'),
+                value: 'DRIVER',
+                icon: Icons.directions_car_outlined,
+                isDark: isDark,
+                textSecondary: textSecondary,
+                enabled: !auth.isLoading,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 16),
+        SizedBox(
+          width: double.infinity,
+          height: 48,
+          child: ElevatedButton(
+            onPressed: auth.isLoading ? null : () => _submitRegister(auth),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppTheme.primary,
+              foregroundColor: Colors.black,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            ),
+            child: auth.isLoading
+                ? const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2, color: Colors.black),
+                  )
+                : Text(
+                    appSettings.tr('create_account_btn'),
+                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                  ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildRoleChip({
+    required String label,
+    required String value,
+    required IconData icon,
+    required bool isDark,
+    required Color textSecondary,
+    required bool enabled,
+  }) {
+    final isSelected = _selectedRole == value;
+    return InkWell(
+      onTap: enabled ? () => setState(() => _selectedRole = value) : null,
+      borderRadius: BorderRadius.circular(12),
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
+        decoration: BoxDecoration(
+          color: isSelected
+              ? AppTheme.primary.withValues(alpha: 0.16)
+              : AppTheme.getSurfaceLight(isDark),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: isSelected ? AppTheme.primary : AppTheme.getBorder(isDark),
+            width: isSelected ? 1.5 : 1.0,
+          ),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              icon,
+              size: 18,
+              color: isSelected ? AppTheme.primary : textSecondary,
+            ),
+            const SizedBox(width: 6),
+            Text(
+              label,
+              style: TextStyle(
+                color: isSelected ? AppTheme.primary : textSecondary,
+                fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
+                fontSize: 13,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTextField(
+    TextEditingController controller,
+    String hint,
+    IconData icon,
+    bool isDark, {
+    bool isObscure = false,
+    bool enabled = true,
+    TextInputType? keyboardType,
+    VoidCallback? onToggleObscure,
+    ValueChanged<String>? onSubmitted,
+  }) {
     return Container(
       decoration: BoxDecoration(
         color: AppTheme.getSurfaceLight(isDark),
@@ -339,10 +527,23 @@ class _AuthScreenState extends State<AuthScreen> with SingleTickerProviderStateM
       ),
       child: TextField(
         controller: controller,
+        enabled: enabled,
         obscureText: isObscure,
+        keyboardType: keyboardType,
+        onSubmitted: onSubmitted,
         style: TextStyle(color: AppTheme.getTextPrimary(isDark), fontSize: 13.5),
         decoration: InputDecoration(
           prefixIcon: Icon(icon, color: AppTheme.getTextSecondary(isDark), size: 20),
+          suffixIcon: onToggleObscure != null
+              ? IconButton(
+                  icon: Icon(
+                    isObscure ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+                    color: AppTheme.getTextSecondary(isDark),
+                    size: 18,
+                  ),
+                  onPressed: onToggleObscure,
+                )
+              : null,
           hintText: hint,
           hintStyle: TextStyle(color: AppTheme.getTextMuted(isDark), fontSize: 13),
           border: InputBorder.none,

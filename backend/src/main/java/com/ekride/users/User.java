@@ -1,5 +1,6 @@
 package com.ekride.users;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -14,6 +15,7 @@ public class User {
     @Column(nullable = false, unique = true)
     private String email;
 
+    @JsonIgnore
     @Column(name = "password_hash", nullable = false)
     private String passwordHash;
 
@@ -25,6 +27,18 @@ public class User {
 
     @Column(name = "student_id")
     private String studentId;
+
+    @Column(length = 30)
+    private String gender;
+
+    @Column(length = 500)
+    private String bio;
+
+    @Column(name = "emergency_contact", length = 100)
+    private String emergencyContact;
+
+    @Column(name = "profile_photo_url", length = 500)
+    private String profilePhotoUrl;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
@@ -42,7 +56,9 @@ public class User {
     public void setId(Long id) { this.id = id; }
     public String getEmail() { return email; }
     public void setEmail(String email) { this.email = email; }
+    @JsonIgnore
     public String getPasswordHash() { return passwordHash; }
+    @JsonIgnore
     public void setPasswordHash(String passwordHash) { this.passwordHash = passwordHash; }
     public String getFullName() { return fullName; }
     public void setFullName(String fullName) { this.fullName = fullName; }
@@ -52,6 +68,14 @@ public class User {
     public void setUniversity(String university) { this.university = university; }
     public String getStudentId() { return studentId; }
     public void setStudentId(String studentId) { this.studentId = studentId; }
+    public String getGender() { return gender; }
+    public void setGender(String gender) { this.gender = gender; }
+    public String getBio() { return bio; }
+    public void setBio(String bio) { this.bio = bio; }
+    public String getEmergencyContact() { return emergencyContact; }
+    public void setEmergencyContact(String emergencyContact) { this.emergencyContact = emergencyContact; }
+    public String getProfilePhotoUrl() { return profilePhotoUrl; }
+    public void setProfilePhotoUrl(String profilePhotoUrl) { this.profilePhotoUrl = profilePhotoUrl; }
     public Role getRole() { return role; }
     public void setRole(Role role) { this.role = role; }
     public BigDecimal getRating() { return rating; }
