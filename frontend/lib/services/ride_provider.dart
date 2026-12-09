@@ -232,8 +232,11 @@ class RideProvider extends ChangeNotifier {
         selectedOption = routeOptions.first;
         selectedPassengerRideIds.clear();
         for (final c in nearbyCandidates) {
+          final matchedByShare = selectedOption!.fareBreakdown?.passengerShares
+                  .any((s) => s.passengerId == c.passengerId) ??
+              false;
           final first = c.passengerName.toLowerCase().split(' ').first;
-          if (selectedOption!.title.toLowerCase().contains(first)) {
+          if (matchedByShare || selectedOption!.title.toLowerCase().contains(first)) {
             selectedPassengerRideIds.add(c.rideId);
           }
         }
@@ -251,8 +254,11 @@ class RideProvider extends ChangeNotifier {
     selectedOption = option;
     selectedPassengerRideIds.clear();
     for (final c in nearbyCandidates) {
+      final matchedByShare = option.fareBreakdown?.passengerShares
+              .any((s) => s.passengerId == c.passengerId) ??
+          false;
       final first = c.passengerName.toLowerCase().split(' ').first;
-      if (option.title.toLowerCase().contains(first)) {
+      if (matchedByShare || option.title.toLowerCase().contains(first)) {
         selectedPassengerRideIds.add(c.rideId);
       }
     }
@@ -319,8 +325,16 @@ class RideProvider extends ChangeNotifier {
     notifyListeners();
 
     try {
+      final selectedPassengerIds = nearbyCandidates
+          .where((c) => selectedPassengerRideIds.contains(c.rideId))
+          .map((c) => c.passengerId)
+          .toList();
+
+      final originShort = originAddress.split(',').first.trim();
+      final destShort = destAddress.split(',').first.trim();
+      final groupTitle = '$originShort → $destShort';
+
       activeBooking = await apiService.createBooking(
-        rideId: selectedOption!.rideId,
         pickupLat: originLat,
         pickupLng: originLng,
         pickupAddress: originAddress,
@@ -330,6 +344,13 @@ class RideProvider extends ChangeNotifier {
         seats: 1,
         individualFare: selectedOption!.userIndividualFare,
         savings: selectedOption!.savings,
+        selectedPassengerIds: selectedPassengerIds,
+        totalSeats: carCapacity,
+        estimatedTotalFare: selectedOption!.estimatedTotalFare,
+        estimatedDistanceMeters: selectedOption!.totalDistanceMeters,
+        estimatedDurationSeconds: selectedOption!.totalDurationSeconds,
+        encodedPolyline: selectedOption!.encodedPolyline,
+        groupTitle: groupTitle,
       );
 
       isLoading = false;

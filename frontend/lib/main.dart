@@ -39,7 +39,7 @@ class EkRideApp extends StatelessWidget {
               apiService: apiService,
               socketService: socketService,
             );
-            chat.updateAuthToken(auth.token);
+            chat.updateAuth(auth.token, auth.currentUser?.id);
             return chat;
           },
         ),

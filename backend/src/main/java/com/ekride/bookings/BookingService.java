@@ -10,8 +10,11 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 
 @Service
 public class BookingService {
@@ -36,44 +39,98 @@ public class BookingService {
 
     @Transactional
     public BookingDto createBooking(Long passengerId, CreateBookingRequest request) {
-        Long rideId = request.getRideId();
-        Ride ride = null;
-        if (rideId != null) {
-            ride = rideRepository.findByIdWithLock(rideId).orElse(null);
-        }
+        int seats = request.getSeatsBooked() != null ? request.getSeatsBooked() : 1;
 
-        // Auto-fallback: if the requested simulated ride ID was not found (e.g. simulated corridor pool like 315, 415),
-        // fallback to active campus ride #1 or any available ride so students can test ride-sharing and chat smoothly
-        if (ride == null) {
-            ride = rideRepository.findByIdWithLock(1L).orElse(null);
-            if (ride == null) {
-                List<Ride> all = rideRepository.findAll();
-                if (!all.isEmpty()) {
-                    ride = all.get(0);
+        // When selectedPassengerIds is provided (or no existing rideId is given), create a dedicated ride & group chat
+        // containing ONLY the booker and the specifically selected riders (2-6 total riders).
+        if (request.getSelectedPassengerIds() != null || request.getRideId() == null) {
+            Set<Long> uniquePeers = new LinkedHashSet<>();
+            if (request.getSelectedPassengerIds() != null) {
+                for (Long pid : request.getSelectedPassengerIds()) {
+                    if (pid != null && !pid.equals(passengerId)) {
+                        uniquePeers.add(pid);
+                    }
                 }
             }
+            if (uniquePeers.size() > 5) {
+                throw new IllegalArgumentException("A ride group supports at most 6 people (you + up to 5 selected peers)");
+            }
+
+            int requestedCapacity = request.getTotalSeats() != null ? request.getTotalSeats() : Math.max(2, uniquePeers.size() + 1);
+            int totalSeats = Math.max(2, Math.min(6, Math.max(requestedCapacity, uniquePeers.size() + seats)));
+            int remainingSeats = Math.max(0, totalSeats - seats - uniquePeers.size());
+
+            Ride newRide = new Ride();
+            newRide.setCreatorId(passengerId);
+            newRide.setOriginLat(request.getPickup().getLat());
+            newRide.setOriginLng(request.getPickup().getLng());
+            newRide.setOriginAddress(request.getPickup().getAddress());
+            newRide.setDestinationLat(request.getDropoff().getLat());
+            newRide.setDestinationLng(request.getDropoff().getLng());
+            newRide.setDestinationAddress(request.getDropoff().getAddress());
+            newRide.setTotalSeats(totalSeats);
+            newRide.setAvailableSeats(remainingSeats);
+            newRide.setStatus(RideStatus.CONFIRMED);
+            newRide.setEstimatedTotalFare(request.getEstimatedTotalFare() != null
+                    ? request.getEstimatedTotalFare()
+                    : (request.getIndividualFare() != null ? request.getIndividualFare() : BigDecimal.ZERO));
+            newRide.setEstimatedDistanceMeters(request.getEstimatedDistanceMeters() != null ? request.getEstimatedDistanceMeters() : 0L);
+            newRide.setEstimatedDurationSeconds(request.getEstimatedDurationSeconds() != null ? request.getEstimatedDurationSeconds() : 0L);
+            newRide.setEncodedPolyline(request.getEncodedPolyline());
+            newRide.setDepartureTime(Instant.now());
+
+            Ride savedRide = rideRepository.save(newRide);
+
+            Booking booking = new Booking();
+            booking.setRideId(savedRide.getId());
+            booking.setPassengerId(passengerId);
+            booking.setSeatsBooked(seats);
+            booking.setPickupLat(request.getPickup().getLat());
+            booking.setPickupLng(request.getPickup().getLng());
+            booking.setPickupAddress(request.getPickup().getAddress());
+            booking.setDropoffLat(request.getDropoff().getLat());
+            booking.setDropoffLng(request.getDropoff().getLng());
+            booking.setDropoffAddress(request.getDropoff().getAddress());
+            booking.setStatus(BookingStatus.CONFIRMED);
+            booking.setIndividualFare(request.getIndividualFare() != null ? request.getIndividualFare() : BigDecimal.ZERO);
+            booking.setSavings(request.getSavings() != null ? request.getSavings() : BigDecimal.ZERO);
+
+            Booking savedBooking = bookingRepository.save(booking);
+
+            RideStop originStop = new RideStop();
+            originStop.setRideId(savedRide.getId());
+            originStop.setPassengerId(passengerId);
+            originStop.setStopOrder(1);
+            originStop.setStopType(StopType.ORIGIN);
+            originStop.setLat(booking.getPickupLat());
+            originStop.setLng(booking.getPickupLng());
+            originStop.setAddress(booking.getPickupAddress());
+            stopRepository.save(originStop);
+
+            RideStop destStop = new RideStop();
+            destStop.setRideId(savedRide.getId());
+            destStop.setPassengerId(passengerId);
+            destStop.setStopOrder(2);
+            destStop.setStopType(StopType.DESTINATION);
+            destStop.setLat(booking.getDropoffLat());
+            destStop.setLng(booking.getDropoffLng());
+            destStop.setAddress(booking.getDropoffAddress());
+            stopRepository.save(destStop);
+
+            // Create GROUP conversation with ONLY the creator and the selected peers
+            conversationService.createGroupConversationWithSelectedParticipants(
+                    savedRide,
+                    passengerId,
+                    new ArrayList<>(uniquePeers),
+                    request.getGroupTitle());
+
+            User passenger = userRepository.findById(passengerId).orElse(null);
+            return BookingDto.fromEntity(savedBooking, passenger != null ? passenger.getFullName() : "Passenger");
         }
 
-        // If still null (e.g. clean DB without seeds), create a default ride on the fly
-        if (ride == null) {
-            ride = new Ride();
-            ride.setCreatorId(passengerId.equals(2L) ? 1L : 2L);
-            ride.setOriginLat(request.getPickup() != null ? request.getPickup().getLat() : 23.7262);
-            ride.setOriginLng(request.getPickup() != null ? request.getPickup().getLng() : 90.4013);
-            ride.setOriginAddress(request.getPickup() != null ? request.getPickup().getAddress() : "Curzon Hall, University of Dhaka");
-            ride.setDestinationLat(request.getDropoff() != null ? request.getDropoff().getLat() : 23.7937);
-            ride.setDestinationLng(request.getDropoff() != null ? request.getDropoff().getLng() : 90.4066);
-            ride.setDestinationAddress(request.getDropoff() != null ? request.getDropoff().getAddress() : "Road 11, Banani, Dhaka");
-            ride.setTotalSeats(4);
-            ride.setAvailableSeats(3);
-            ride.setStatus(RideStatus.REQUESTED);
-            ride.setEstimatedTotalFare(BigDecimal.valueOf(280.00));
-            ride.setDepartureTime(java.time.Instant.now());
-            ride = rideRepository.save(ride);
-            conversationService.createConversationForRide(ride);
-        }
-
-        int seats = request.getSeatsBooked() != null ? request.getSeatsBooked() : 1;
+        // Joining an existing specific Ride
+        Ride ride = rideRepository.findByIdWithLock(request.getRideId())
+                .orElseThrow(() -> new IllegalArgumentException("Ride not found: " + request.getRideId()));
 
         if (ride.getAvailableSeats() < seats) {
             throw new IllegalStateException("Not enough seats available! Requested: " + seats + ", Available: " + ride.getAvailableSeats());
@@ -83,7 +140,6 @@ public class BookingService {
             throw new IllegalStateException("Ride is no longer open for booking (status: " + ride.getStatus() + ")");
         }
 
-        // Deduct seats and update ride status
         ride.setAvailableSeats(ride.getAvailableSeats() - seats);
         if (ride.getStatus() == RideStatus.REQUESTED) {
             ride.setStatus(RideStatus.CONFIRMED);
@@ -106,7 +162,6 @@ public class BookingService {
 
         Booking savedBooking = bookingRepository.save(booking);
 
-        // Add intermediate pickup and dropoff stops
         List<RideStop> existingStops = stopRepository.findByRideIdOrderByStopOrderAsc(ride.getId());
         int nextOrder = existingStops.size() + 1;
 
@@ -130,7 +185,6 @@ public class BookingService {
         dropoffStop.setAddress(booking.getDropoffAddress());
         stopRepository.save(dropoffStop);
 
-        // Add passenger to the ride's conversation (and dynamically upgrade to GROUP if 3+ riders)
         conversationService.addParticipantToRide(ride.getId(), passengerId);
 
         User passenger = userRepository.findById(passengerId).orElse(null);
@@ -165,14 +219,12 @@ public class BookingService {
         booking.setStatus(BookingStatus.CANCELLED);
         bookingRepository.save(booking);
 
-        // Release seats back to ride
         Ride ride = rideRepository.findByIdWithLock(booking.getRideId()).orElse(null);
         if (ride != null) {
             ride.setAvailableSeats(Math.min(ride.getTotalSeats(), ride.getAvailableSeats() + booking.getSeatsBooked()));
             rideRepository.save(ride);
         }
 
-        // Notify and mark left in conversation
         conversationService.removeParticipantFromRide(booking.getRideId(), booking.getPassengerId());
 
         User passenger = userRepository.findById(userId).orElse(null);

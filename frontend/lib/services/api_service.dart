@@ -1,5 +1,7 @@
 import 'dart:convert';
+import 'dart:typed_data';
 import 'package:http/http.dart' as http;
+import 'package:http_parser/http_parser.dart';
 import 'package:ekride_frontend/models/user.dart';
 import 'package:ekride_frontend/models/place.dart';
 import 'package:ekride_frontend/models/candidate.dart';
@@ -10,8 +12,11 @@ import 'package:ekride_frontend/models/conversation.dart';
 
 class ApiService {
   static const String baseUrl = 'http://localhost:8080/api/v1';
+  static const String serverOrigin = 'http://localhost:8080';
 
   String? _token;
+
+  String? get token => _token;
 
   void setToken(String? token) {
     _token = token;
@@ -23,6 +28,19 @@ class ApiService {
       map['Authorization'] = 'Bearer $_token';
     }
     return map;
+  }
+
+  String resolveAttachmentUrl(String relativeOrFullUrl, {bool download = false}) {
+    if (relativeOrFullUrl.isEmpty) return '';
+    final base = relativeOrFullUrl.startsWith('http')
+        ? relativeOrFullUrl
+        : '$serverOrigin$relativeOrFullUrl';
+    final sep = base.contains('?') ? '&' : '?';
+    final dlParam = download ? 'download=true' : 'download=false';
+    if (_token != null && _token!.isNotEmpty) {
+      return '$base${sep}token=${Uri.encodeComponent(_token!)}&$dlParam';
+    }
+    return '$base$sep$dlParam';
   }
 
   Future<Map<String, dynamic>> login(String email, String password) async {
@@ -182,7 +200,7 @@ class ApiService {
   }
 
   Future<Booking> createBooking({
-    required int rideId,
+    int? rideId,
     required double pickupLat,
     required double pickupLng,
     required String pickupAddress,
@@ -192,17 +210,34 @@ class ApiService {
     required int seats,
     required double individualFare,
     required double savings,
+    List<int>? selectedPassengerIds,
+    int? totalSeats,
+    double? estimatedTotalFare,
+    int? estimatedDistanceMeters,
+    int? estimatedDurationSeconds,
+    String? encodedPolyline,
+    String? groupTitle,
   }) async {
     final uri = Uri.parse('$baseUrl/bookings');
-    final body = jsonEncode({
+    final payload = <String, dynamic>{
       'rideId': rideId,
       'pickup': {'lat': pickupLat, 'lng': pickupLng, 'address': pickupAddress},
       'dropoff': {'lat': dropoffLat, 'lng': dropoffLng, 'address': dropoffAddress},
       'seatsBooked': seats,
       'individualFare': individualFare,
       'savings': savings,
-    });
-    final response = await http.post(uri, headers: _headers, body: body);
+    };
+    if (selectedPassengerIds != null) {
+      payload['selectedPassengerIds'] = selectedPassengerIds;
+    }
+    if (totalSeats != null) payload['totalSeats'] = totalSeats;
+    if (estimatedTotalFare != null) payload['estimatedTotalFare'] = estimatedTotalFare;
+    if (estimatedDistanceMeters != null) payload['estimatedDistanceMeters'] = estimatedDistanceMeters;
+    if (estimatedDurationSeconds != null) payload['estimatedDurationSeconds'] = estimatedDurationSeconds;
+    if (encodedPolyline != null) payload['encodedPolyline'] = encodedPolyline;
+    if (groupTitle != null) payload['groupTitle'] = groupTitle;
+
+    final response = await http.post(uri, headers: _headers, body: jsonEncode(payload));
     final data = jsonDecode(response.body);
     if (response.statusCode == 200 && data['success'] == true) {
       return Booking.fromJson(data['data']);
@@ -249,14 +284,14 @@ class ApiService {
     await http.post(uri, headers: _headers, body: body);
   }
 
-  // --- In-App Messenger Endpoints ---
+  // --- In-App Group Chat Endpoints ---
 
   Future<List<ConversationSummary>> getConversations() async {
     final response = await http.get(Uri.parse('$baseUrl/conversations'), headers: _headers);
     final data = jsonDecode(response.body);
     if (response.statusCode == 200 && data['success'] == true) {
       final list = data['data'] as List;
-      return list.map((e) => ConversationSummary.fromJson(e)).toList();
+      return list.map((e) => ConversationSummary.fromJson(Map<String, dynamic>.from(e))).toList();
     }
     return [];
   }
@@ -265,21 +300,12 @@ class ApiService {
     final response = await http.get(Uri.parse('$baseUrl/conversations/by-ride/$rideId'), headers: _headers);
     final data = jsonDecode(response.body);
     if (response.statusCode == 200 && data['success'] == true) {
-      return ConversationSummary.fromJson(data['data']);
+      return ConversationSummary.fromJson(Map<String, dynamic>.from(data['data']));
     }
     throw Exception(data['message'] ?? 'Failed to load conversation for ride #$rideId');
   }
 
-  Future<ConversationSummary> joinTestRide(int rideId) async {
-    final response = await http.post(Uri.parse('$baseUrl/conversations/join-test-ride/$rideId'), headers: _headers);
-    final data = jsonDecode(response.body);
-    if (response.statusCode == 200 && data['success'] == true) {
-      return ConversationSummary.fromJson(data['data']);
-    }
-    throw Exception(data['message'] ?? 'Failed to join test ride #$rideId');
-  }
-
-  Future<List<ChatMessage>> getMessages(int conversationId, {int page = 0, int size = 40}) async {
+  Future<List<ChatMessage>> getMessages(int conversationId, {int page = 0, int size = 50}) async {
     final response = await http.get(
       Uri.parse('$baseUrl/conversations/$conversationId/messages?page=$page&size=$size'),
       headers: _headers,
@@ -287,22 +313,121 @@ class ApiService {
     final data = jsonDecode(response.body);
     if (response.statusCode == 200 && data['success'] == true) {
       final list = data['data'] as List;
-      return list.map((e) => ChatMessage.fromJson(e)).toList();
+      return list.map((e) => ChatMessage.fromJson(Map<String, dynamic>.from(e))).toList();
     }
     return [];
   }
 
-  Future<ChatMessage> sendMessageRest(int conversationId, String content) async {
+  Future<ChatMessage> sendMessageRest(int conversationId, String content, {int? replyToMessageId}) async {
     final response = await http.post(
       Uri.parse('$baseUrl/conversations/$conversationId/messages'),
+      headers: _headers,
+      body: jsonEncode({
+        'content': content,
+        if (replyToMessageId != null) 'replyToMessageId': replyToMessageId,
+      }),
+    );
+    final data = jsonDecode(response.body);
+    if (response.statusCode == 200 && data['success'] == true) {
+      return ChatMessage.fromJson(Map<String, dynamic>.from(data['data']));
+    }
+    throw Exception(data['message'] ?? 'Failed to send message');
+  }
+
+  Future<ChatMessage> uploadAttachment(
+    int conversationId,
+    Uint8List bytes,
+    String fileName,
+    String mimeType, {
+    String? caption,
+    int? replyToMessageId,
+  }) async {
+    final uri = Uri.parse('$baseUrl/conversations/$conversationId/attachments');
+    final request = http.MultipartRequest('POST', uri);
+    if (_token != null && _token!.isNotEmpty) {
+      request.headers['Authorization'] = 'Bearer $_token';
+    }
+    if (caption != null && caption.isNotEmpty) {
+      request.fields['caption'] = caption;
+    }
+    if (replyToMessageId != null) {
+      request.fields['replyToMessageId'] = replyToMessageId.toString();
+    }
+
+    MediaType? mediaType;
+    try {
+      mediaType = MediaType.parse(mimeType);
+    } catch (_) {
+      mediaType = MediaType('application', 'octet-stream');
+    }
+
+    request.files.add(http.MultipartFile.fromBytes(
+      'file',
+      bytes,
+      filename: fileName,
+      contentType: mediaType,
+    ));
+
+    final streamedResponse = await request.send();
+    final responseBody = await streamedResponse.stream.bytesToString();
+    final data = jsonDecode(responseBody);
+    if (streamedResponse.statusCode == 200 && data['success'] == true) {
+      return ChatMessage.fromJson(Map<String, dynamic>.from(data['data']));
+    }
+    throw Exception(data['message'] ?? 'Failed to upload attachment');
+  }
+
+  Future<ChatMessage> editMessage(int conversationId, int messageId, String content) async {
+    final response = await http.put(
+      Uri.parse('$baseUrl/conversations/$conversationId/messages/$messageId'),
       headers: _headers,
       body: jsonEncode({'content': content}),
     );
     final data = jsonDecode(response.body);
     if (response.statusCode == 200 && data['success'] == true) {
-      return ChatMessage.fromJson(data['data']);
+      return ChatMessage.fromJson(Map<String, dynamic>.from(data['data']));
     }
-    throw Exception(data['message'] ?? 'Failed to send message');
+    throw Exception(data['message'] ?? 'Failed to edit message');
+  }
+
+  Future<ChatMessage?> deleteMessage(int conversationId, int messageId, {bool forEveryone = false}) async {
+    final response = await http.delete(
+      Uri.parse('$baseUrl/conversations/$conversationId/messages/$messageId?forEveryone=$forEveryone'),
+      headers: _headers,
+    );
+    final data = jsonDecode(response.body);
+    if (response.statusCode == 200 && data['success'] == true) {
+      if (data['data'] != null) {
+        return ChatMessage.fromJson(Map<String, dynamic>.from(data['data']));
+      }
+      return null;
+    }
+    throw Exception(data['message'] ?? 'Failed to delete message');
+  }
+
+  Future<ChatMessage> toggleReaction(int conversationId, int messageId, String emoji) async {
+    final response = await http.post(
+      Uri.parse('$baseUrl/conversations/$conversationId/messages/$messageId/reactions'),
+      headers: _headers,
+      body: jsonEncode({'emoji': emoji}),
+    );
+    final data = jsonDecode(response.body);
+    if (response.statusCode == 200 && data['success'] == true) {
+      return ChatMessage.fromJson(Map<String, dynamic>.from(data['data']));
+    }
+    throw Exception(data['message'] ?? 'Failed to update reaction');
+  }
+
+  Future<ChatMessage> removeReaction(int conversationId, int messageId) async {
+    final response = await http.delete(
+      Uri.parse('$baseUrl/conversations/$conversationId/messages/$messageId/reactions'),
+      headers: _headers,
+    );
+    final data = jsonDecode(response.body);
+    if (response.statusCode == 200 && data['success'] == true) {
+      return ChatMessage.fromJson(Map<String, dynamic>.from(data['data']));
+    }
+    throw Exception(data['message'] ?? 'Failed to remove reaction');
   }
 
   Future<void> markAsRead(int conversationId) async {

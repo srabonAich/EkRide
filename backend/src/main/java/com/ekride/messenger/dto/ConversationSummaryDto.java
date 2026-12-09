@@ -1,6 +1,5 @@
 package com.ekride.messenger.dto;
 
-import com.ekride.messenger.model.Conversation;
 import com.ekride.messenger.model.ConversationStatus;
 import com.ekride.messenger.model.ConversationType;
 
@@ -11,7 +10,8 @@ import java.util.List;
 public class ConversationSummaryDto {
     private Long id;
     private Long rideId;
-    private ConversationType type;
+    private String title;
+    private ConversationType type = ConversationType.GROUP;
     private ConversationStatus status;
     private Instant lastMessageAt;
     private long unreadCount;
@@ -27,8 +27,11 @@ public class ConversationSummaryDto {
     public Long getRideId() { return rideId; }
     public void setRideId(Long rideId) { this.rideId = rideId; }
 
+    public String getTitle() { return title; }
+    public void setTitle(String title) { this.title = title; }
+
     public ConversationType getType() { return type; }
-    public void setType(ConversationType type) { this.type = type; }
+    public void setType(ConversationType type) { this.type = ConversationType.GROUP; }
 
     public ConversationStatus getStatus() { return status; }
     public void setStatus(ConversationStatus status) { this.status = status; }
