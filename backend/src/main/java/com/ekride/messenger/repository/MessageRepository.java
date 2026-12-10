@@ -14,19 +14,37 @@ import java.util.Optional;
 
 @Repository
 public interface MessageRepository extends JpaRepository<Message, Long> {
-    Page<Message> findByConversationIdOrderByCreatedAtDesc(Long conversationId, Pageable pageable);
-
-    @Query("SELECT m FROM Message m WHERE m.conversationId = :convId AND (:cutoff IS NULL OR m.createdAt <= :cutoff) " +
+    @Query("SELECT m FROM Message m WHERE m.conversationId = :convId " +
+           "AND m.id NOT IN (SELECT h.messageId FROM MessageHiddenFor h WHERE h.userId = :userId) " +
            "ORDER BY m.createdAt DESC")
-    Page<Message> findMessagesWithCutoff(
+    Page<Message> findVisibleMessages(@Param("convId") Long convId, @Param("userId") Long userId, Pageable pageable);
+
+    @Query("SELECT m FROM Message m WHERE m.conversationId = :convId " +
+           "AND (:cutoff IS NULL OR m.createdAt <= :cutoff) " +
+           "AND m.id NOT IN (SELECT h.messageId FROM MessageHiddenFor h WHERE h.userId = :userId) " +
+           "ORDER BY m.createdAt DESC")
+    Page<Message> findVisibleMessagesWithCutoff(
             @Param("convId") Long convId,
+            @Param("userId") Long userId,
             @Param("cutoff") Instant cutoff,
             Pageable pageable);
 
+    @Query("SELECT m FROM Message m WHERE m.conversationId = :convId " +
+           "AND m.id NOT IN (SELECT h.messageId FROM MessageHiddenFor h WHERE h.userId = :userId) " +
+           "ORDER BY m.createdAt DESC")
+    List<Message> findLatestVisibleMessages(@Param("convId") Long convId, @Param("userId") Long userId, Pageable pageable);
+
     Optional<Message> findTopByConversationIdOrderByCreatedAtDesc(Long conversationId);
 
-    @Query("SELECT COUNT(m) FROM Message m WHERE m.conversationId = :convId AND m.id > :lastReadId")
-    long countUnreadMessages(@Param("convId") Long convId, @Param("lastReadId") Long lastReadId);
+    @Query("SELECT COUNT(m) FROM Message m WHERE m.conversationId = :convId AND m.id > :lastReadId " +
+           "AND (m.senderId IS NULL OR m.senderId <> :userId) " +
+           "AND m.id NOT IN (SELECT h.messageId FROM MessageHiddenFor h WHERE h.userId = :userId)")
+    long countUnreadMessagesForUser(@Param("convId") Long convId, @Param("lastReadId") Long lastReadId, @Param("userId") Long userId);
+
+    @Query("SELECT COUNT(m) FROM Message m WHERE m.conversationId = :convId " +
+           "AND (m.senderId IS NULL OR m.senderId <> :userId) " +
+           "AND m.id NOT IN (SELECT h.messageId FROM MessageHiddenFor h WHERE h.userId = :userId)")
+    long countAllUnreadForUser(@Param("convId") Long convId, @Param("userId") Long userId);
 
     long countByConversationId(Long convId);
 }

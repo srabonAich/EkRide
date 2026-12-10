@@ -808,7 +808,7 @@ class _MainScreenState extends State<MainScreen> {
 
           const SizedBox(height: 20),
 
-          // 1. Vehicle Capacity / Car Limit Selector
+          // 1. Vehicle Capacity / Car Limit Selector (2-6 People)
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
             decoration: BoxDecoration(
@@ -816,62 +816,64 @@ class _MainScreenState extends State<MainScreen> {
               borderRadius: BorderRadius.circular(16),
               border: Border.all(color: border),
             ),
-            child: Row(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
                   children: [
                     const Icon(Icons.airline_seat_recline_normal_rounded, color: AppTheme.primary, size: 20),
                     const SizedBox(width: 8),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          isBn ? 'গাড়ির সিট সংখ্যা (Car Limit)' : 'Car Seat Limit',
-                          style: TextStyle(color: textPrimary, fontSize: 13, fontWeight: FontWeight.w800),
-                        ),
-                        Text(
-                          isBn
-                              ? '${ride.selectedPassengerRideIds.length}/${ride.maxAllowedPeers} জন সহযাত্রী যুক্ত (${ride.remainingSeats == 0 ? "সিট পূর্ণ" : "${ride.remainingSeats}টি খালি"})'
-                              : '${ride.selectedPassengerRideIds.length}/${ride.maxAllowedPeers} Peers in Carpool (${ride.remainingSeats == 0 ? "Full" : "${ride.remainingSeats} left"})',
-                          style: TextStyle(
-                            color: ride.remainingSeats == 0 ? const Color(0xFF10B981) : AppTheme.primary,
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
+                    Expanded(
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            isBn ? 'গাড়ির সিট সংখ্যা (২-৬ জন)' : 'Ride Group Capacity (2-6)',
+                            style: TextStyle(color: textPrimary, fontSize: 13, fontWeight: FontWeight.w800),
                           ),
-                        ),
-                      ],
+                          Text(
+                            isBn
+                                ? '${ride.selectedPassengerRideIds.length}/${ride.maxAllowedPeers} জন যুক্ত (${ride.remainingSeats == 0 ? "পূর্ণ" : "${ride.remainingSeats} খালি"})'
+                                : '${ride.selectedPassengerRideIds.length}/${ride.maxAllowedPeers} Peers (${ride.remainingSeats == 0 ? "Full" : "${ride.remainingSeats} left"})',
+                            style: TextStyle(
+                              color: ride.remainingSeats == 0 ? const Color(0xFF10B981) : AppTheme.primary,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ],
                 ),
-                const Spacer(),
-                // Seat Option Pills [ 2 | 3 | 4 ]
-                Row(
-                  children: [2, 3, 4].map((capacity) {
+                const SizedBox(height: 10),
+                // Seat Option Pills [ 2 | 3 | 4 | 5 | 6 ]
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [2, 3, 4, 5, 6].map((capacity) {
                     final isSelected = ride.carCapacity == capacity;
-                    return Padding(
-                      padding: const EdgeInsets.only(left: 6),
-                      child: InkWell(
-                        onTap: () => ride.setCarCapacity(capacity),
-                        borderRadius: BorderRadius.circular(10),
-                        child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 180),
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                          decoration: BoxDecoration(
-                            gradient: isSelected ? AppTheme.primaryGradient : null,
-                            color: isSelected ? null : AppTheme.getSurfaceLight(isDark),
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(
-                              color: isSelected ? AppTheme.primary : border,
-                              width: isSelected ? 1.5 : 1,
-                            ),
+                    return InkWell(
+                      onTap: () => ride.setCarCapacity(capacity),
+                      borderRadius: BorderRadius.circular(10),
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 180),
+                        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+                        decoration: BoxDecoration(
+                          gradient: isSelected ? AppTheme.primaryGradient : null,
+                          color: isSelected ? null : AppTheme.getSurfaceLight(isDark),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: isSelected ? AppTheme.primary : border,
+                            width: isSelected ? 1.5 : 1,
                           ),
-                          child: Text(
-                            isBn ? '$capacity সিট' : '$capacity Seats',
-                            style: TextStyle(
-                              color: isSelected ? Colors.black : textPrimary,
-                              fontSize: 11.5,
-                              fontWeight: isSelected ? FontWeight.w900 : FontWeight.w600,
-                            ),
+                        ),
+                        child: Text(
+                          isBn ? '$capacity সিট' : '$capacity Seats',
+                          style: TextStyle(
+                            color: isSelected ? Colors.black : textPrimary,
+                            fontSize: 11.5,
+                            fontWeight: isSelected ? FontWeight.w900 : FontWeight.w600,
                           ),
                         ),
                       ),
@@ -1038,6 +1040,8 @@ class _MainScreenState extends State<MainScreen> {
                     : () async {
                         final ok = await ride.bookSelectedOption();
                         if (ok && context.mounted) {
+                          context.read<ChatProvider>().loadConversations();
+                          final bookedRideId = ride.activeBooking?.rideId;
                           ScaffoldMessenger.of(context).showSnackBar(
                             SnackBar(
                               backgroundColor: AppTheme.primary,
@@ -1049,12 +1053,14 @@ class _MainScreenState extends State<MainScreen> {
                                 style: const TextStyle(color: Colors.black, fontWeight: FontWeight.bold),
                               ),
                               action: SnackBarAction(
-                                label: 'Open Chat',
+                                label: 'Open Group Chat',
                                 textColor: Colors.black,
                                 onPressed: () {
                                   Navigator.push(
                                     context,
-                                    MaterialPageRoute(builder: (_) => const MessengerScreen(initialRideId: 1)),
+                                    MaterialPageRoute(
+                                      builder: (_) => MessengerScreen(initialRideId: bookedRideId),
+                                    ),
                                   );
                                 },
                               ),

@@ -3,23 +3,71 @@ import 'chat_message.dart';
 class Participant {
   final int userId;
   final String fullName;
+  final String? email;
+  final String? phone;
   final String? university;
   final String? studentId;
+  final double rating;
+  final String? avatarUrl;
+  final bool online;
+  final DateTime? lastSeenAt;
   final String role; // "PROVIDER" | "SEEKER"
   final DateTime joinedAt;
   final DateTime? leftAt;
+  final int? lastReadMessageId;
   final bool active;
 
   Participant({
     required this.userId,
     required this.fullName,
+    this.email,
+    this.phone,
     this.university,
     this.studentId,
+    this.rating = 5.0,
+    this.avatarUrl,
+    this.online = false,
+    this.lastSeenAt,
     required this.role,
     required this.joinedAt,
     this.leftAt,
+    this.lastReadMessageId,
     required this.active,
   });
+
+  String get lastSeenFormatted {
+    if (online) return 'Online';
+    if (lastSeenAt == null) return 'recently';
+    final diff = DateTime.now().difference(lastSeenAt!.toLocal());
+    if (diff.inSeconds < 60) return 'just now';
+    if (diff.inMinutes < 60) return '${diff.inMinutes}m ago';
+    if (diff.inHours < 24) return '${diff.inHours}h ago';
+    return '${diff.inDays}d ago';
+  }
+
+  Participant copyWith({
+    bool? online,
+    DateTime? lastSeenAt,
+    int? lastReadMessageId,
+  }) {
+    return Participant(
+      userId: userId,
+      fullName: fullName,
+      email: email,
+      phone: phone,
+      university: university,
+      studentId: studentId,
+      rating: rating,
+      avatarUrl: avatarUrl,
+      online: online ?? this.online,
+      lastSeenAt: lastSeenAt ?? this.lastSeenAt,
+      role: role,
+      joinedAt: joinedAt,
+      leftAt: leftAt,
+      lastReadMessageId: lastReadMessageId ?? this.lastReadMessageId,
+      active: active,
+    );
+  }
 
   factory Participant.fromJson(Map<String, dynamic> json) {
     return Participant(
@@ -27,14 +75,27 @@ class Participant {
           ? json['userId']
           : int.parse(json['userId'].toString()),
       fullName: json['fullName'] as String? ?? 'Student',
+      email: json['email'] as String?,
+      phone: json['phone'] as String?,
       university: json['university'] as String?,
       studentId: json['studentId'] as String?,
+      rating: json['rating'] != null ? (json['rating'] as num).toDouble() : 5.0,
+      avatarUrl: json['avatarUrl'] as String?,
+      online: json['online'] as bool? ?? false,
+      lastSeenAt: json['lastSeenAt'] != null
+          ? DateTime.tryParse(json['lastSeenAt'].toString())
+          : null,
       role: json['role'] as String? ?? 'SEEKER',
       joinedAt: json['joinedAt'] != null
           ? DateTime.parse(json['joinedAt'].toString())
           : DateTime.now(),
       leftAt: json['leftAt'] != null
           ? DateTime.parse(json['leftAt'].toString())
+          : null,
+      lastReadMessageId: json['lastReadMessageId'] != null
+          ? (json['lastReadMessageId'] is int
+              ? json['lastReadMessageId']
+              : int.tryParse(json['lastReadMessageId'].toString()))
           : null,
       active: json['active'] as bool? ?? true,
     );
@@ -49,7 +110,7 @@ class RideContext {
   final int availableSeats;
   final int occupiedSeats;
   final String rideStatus;
-  final String vehicleType; // "BIKE" | "CNG" | "CAR"
+  final String vehicleType; // "BIKE" | "CNG" | "CAR" | "MPV"
   final double estimatedTotalFare;
 
   RideContext({
@@ -86,7 +147,8 @@ class RideContext {
 class ConversationSummary {
   final int id;
   final int rideId;
-  final String type; // "DIRECT" | "GROUP"
+  final String? title;
+  final String type; // Always "GROUP"
   final String status; // "ACTIVE" | "ARCHIVED"
   final DateTime lastMessageAt;
   final int unreadCount;
@@ -97,7 +159,8 @@ class ConversationSummary {
   ConversationSummary({
     required this.id,
     required this.rideId,
-    required this.type,
+    this.title,
+    this.type = 'GROUP',
     required this.status,
     required this.lastMessageAt,
     required this.unreadCount,
@@ -106,33 +169,62 @@ class ConversationSummary {
     required this.participants,
   });
 
-  bool get isGroup =>
-      type == 'GROUP' || participants.where((p) => p.active).length >= 3;
+  bool get isGroup => true;
+
+  List<Participant> get activeParticipants =>
+      participants.where((p) => p.active).toList();
+
+  bool hasAnyOtherOnline(int currentUserId) =>
+      activeParticipants.any((p) => p.userId != currentUserId && p.online);
+
+  int onlineCount(int currentUserId) =>
+      activeParticipants.where((p) => p.userId != currentUserId && p.online).length;
 
   String getTitle(int currentUserId) {
-    if (isGroup) {
-      if (rideContext != null && rideContext!.originAddress.isNotEmpty) {
-        final originShort = rideContext!.originAddress.split(',').first.trim();
-        final destShort =
-            rideContext!.destinationAddress.split(',').first.trim();
-        return '$originShort → $destShort (${rideContext!.vehicleType})';
-      }
-      return 'Campus Ride Group #$rideId';
-    } else {
-      final other = participants.firstWhere(
-        (p) => p.userId != currentUserId,
-        orElse: () => participants.isNotEmpty
-            ? participants.first
-            : Participant(
-                userId: 0,
-                fullName: 'Campus Peer',
-                role: 'SEEKER',
-                joinedAt: DateTime.now(),
-                active: true,
-              ),
-      );
-      return other.fullName;
+    if (title != null && title!.trim().isNotEmpty) {
+      return title!;
     }
+    if (rideContext != null && rideContext!.originAddress.isNotEmpty) {
+      final originShort = rideContext!.originAddress.split(',').first.trim();
+      final destShort = rideContext!.destinationAddress.split(',').first.trim();
+      return '$originShort → $destShort';
+    }
+    return 'Ride Group #$rideId';
+  }
+
+  String membersSubtitle(int currentUserId) {
+    final active = activeParticipants;
+    final names = active.map((p) {
+      if (p.userId == currentUserId) return 'You';
+      return p.fullName.split(' ').first;
+    }).toList();
+    final onlineOthers = onlineCount(currentUserId);
+    final base = names.isEmpty ? 'Group' : names.join(', ');
+    if (onlineOthers > 0) {
+      return '$base • $onlineOthers online';
+    }
+    return '$base • ${active.length} members';
+  }
+
+  ConversationSummary copyWith({
+    DateTime? lastMessageAt,
+    int? unreadCount,
+    ChatMessage? lastMessage,
+    bool clearLastMessage = false,
+    List<Participant>? participants,
+  }) {
+    return ConversationSummary(
+      id: id,
+      rideId: rideId,
+      title: title,
+      type: 'GROUP',
+      status: status,
+      lastMessageAt: lastMessageAt ?? this.lastMessageAt,
+      unreadCount: unreadCount ?? this.unreadCount,
+      lastMessage: clearLastMessage ? null : (lastMessage ?? this.lastMessage),
+      rideContext: rideContext,
+      participants: participants ?? this.participants,
+    );
   }
 
   factory ConversationSummary.fromJson(Map<String, dynamic> json) {
@@ -143,21 +235,24 @@ class ConversationSummary {
       rideId: json['rideId'] is int
           ? json['rideId']
           : int.parse(json['rideId'].toString()),
-      type: json['type'] as String? ?? 'DIRECT',
+      title: json['title'] as String?,
+      type: 'GROUP',
       status: json['status'] as String? ?? 'ACTIVE',
       lastMessageAt: json['lastMessageAt'] != null
           ? DateTime.parse(json['lastMessageAt'].toString())
           : DateTime.now(),
-      unreadCount: json['unreadCount'] as int? ?? 0,
+      unreadCount: json['unreadCount'] is int
+          ? json['unreadCount']
+          : int.tryParse(json['unreadCount']?.toString() ?? '0') ?? 0,
       lastMessage: json['lastMessage'] != null
-          ? ChatMessage.fromJson(json['lastMessage'])
+          ? ChatMessage.fromJson(Map<String, dynamic>.from(json['lastMessage']))
           : null,
       rideContext: json['rideContext'] != null
-          ? RideContext.fromJson(json['rideContext'])
+          ? RideContext.fromJson(Map<String, dynamic>.from(json['rideContext']))
           : null,
       participants: json['participants'] != null
           ? (json['participants'] as List)
-              .map((p) => Participant.fromJson(p))
+              .map((p) => Participant.fromJson(Map<String, dynamic>.from(p)))
               .toList()
           : [],
     );

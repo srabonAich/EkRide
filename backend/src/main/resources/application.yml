@@ -5,11 +5,6 @@ spring:
   application:
     name: ekride-backend
 
-  servlet:
-    multipart:
-      max-file-size: 5MB
-      max-request-size: 6MB
-
   datasource:
     url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5434}/${DB_NAME:map_db}
     username: ${DB_USER:postgres}
@@ -30,6 +25,11 @@ spring:
     baseline-on-migrate: true
     validate-on-migrate: false
     locations: classpath:db/migration
+
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 12MB
 
 ekride:
   jwt:

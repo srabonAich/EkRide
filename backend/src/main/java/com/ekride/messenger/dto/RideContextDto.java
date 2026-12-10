@@ -13,7 +13,7 @@ public class RideContextDto {
     private Integer availableSeats;
     private Integer occupiedSeats;
     private RideStatus rideStatus;
-    private String vehicleType; // "BIKE", "RICKSHAW_CNG", "CAR_UBER"
+    private String vehicleType; // "BIKE", "CNG", "CAR", "SUV_MPV"
     private BigDecimal estimatedTotalFare;
 
     public RideContextDto() {}
@@ -25,17 +25,20 @@ public class RideContextDto {
         dto.setDestinationAddress(ride.getDestinationAddress());
         dto.setTotalSeats(ride.getTotalSeats());
         dto.setAvailableSeats(ride.getAvailableSeats());
-        dto.setOccupiedSeats(Math.max(0, ride.getTotalSeats() - ride.getAvailableSeats()));
+        int total = ride.getTotalSeats() != null ? ride.getTotalSeats() : 4;
+        int avail = ride.getAvailableSeats() != null ? ride.getAvailableSeats() : 0;
+        dto.setOccupiedSeats(Math.max(1, total - avail));
         dto.setRideStatus(ride.getStatus());
         dto.setEstimatedTotalFare(ride.getEstimatedTotalFare());
 
-        int seats = ride.getTotalSeats() != null ? ride.getTotalSeats() : 4;
-        if (seats <= 2) {
+        if (total <= 2) {
             dto.setVehicleType("BIKE");
-        } else if (seats == 3) {
+        } else if (total == 3) {
             dto.setVehicleType("CNG");
-        } else {
+        } else if (total <= 4) {
             dto.setVehicleType("CAR");
+        } else {
+            dto.setVehicleType("MPV"); // 5-6 seats
         }
         return dto;
     }

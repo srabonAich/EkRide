@@ -721,7 +721,7 @@ class PoolStopItem {
         List<String> firstNames = candidates.stream().map(c -> c.getPassengerName().split(" ")[0]).toList();
         String namesJoined = String.join(" & ", firstNames);
 
-        String poolType = (totalRiders == 3) ? "Triple Pool" : (totalRiders == 4) ? "Quad Pool" : (totalRiders + " Riders Pool");
+        String poolType = (totalRiders == 2) ? "Duo Pool" : (totalRiders == 3) ? "Triple Pool" : (totalRiders == 4) ? "Quad Pool" : (totalRiders + "-Rider Pool");
 
         RouteOptionDto option = new RouteOptionDto();
         option.setOptionId("option_pool_" + totalRiders + "_" + optionIndex);
@@ -741,7 +741,7 @@ class PoolStopItem {
         option.setDirectSoloFare(directSoloFare);
         option.setEstimatedSavings(userSavings);
         option.setSavingsPercent(savingsPercent);
-        option.setAvailableSeats(Math.max(0, 4 - totalRiders));
+        option.setAvailableSeats(Math.max(0, 6 - totalRiders));
         option.setEncodedPolyline(combinedRoute.getEncodedPolyline());
         option.setStops(stops);
         option.setFareBreakdown(fareBreakdown);

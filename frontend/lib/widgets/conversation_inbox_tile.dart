@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
-import 'package:ekride_frontend/core/theme.dart';
 import 'package:ekride_frontend/models/conversation.dart';
 
-class ConversationInboxTile extends StatelessWidget {
+class ConversationInboxTile extends StatefulWidget {
   final ConversationSummary conversation;
   final int currentUserId;
   final bool isSelected;
+  final bool isDark;
   final VoidCallback onTap;
 
   const ConversationInboxTile({
@@ -14,245 +14,252 @@ class ConversationInboxTile extends StatelessWidget {
     required this.conversation,
     required this.currentUserId,
     required this.isSelected,
+    required this.isDark,
     required this.onTap,
   });
 
   @override
+  State<ConversationInboxTile> createState() => _ConversationInboxTileState();
+}
+
+class _ConversationInboxTileState extends State<ConversationInboxTile> {
+  bool _hovered = false;
+
+  String _formatTime(DateTime dt) {
+    final local = dt.toLocal();
+    return DateFormat('hh:mm a').format(local);
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    final isGroup = conversation.isGroup;
-    final title = conversation.getTitle(currentUserId);
-    final lastMsg = conversation.lastMessage;
-    final unread = conversation.unreadCount;
+    final c = widget.conversation;
+    final title = c.getTitle(widget.currentUserId);
+    final lastMsg = c.lastMessage;
+    final unreadCount = c.unreadCount;
+    final isAnyOnline = c.hasAnyOtherOnline(widget.currentUserId);
+    final activeCount = c.activeParticipants.length;
 
-    final bg = isSelected
-        ? AppTheme.primary.withValues(alpha: 0.12)
-        : Colors.transparent;
+    final bgColor = widget.isSelected
+        ? (widget.isDark ? const Color(0xFF2A3942) : const Color(0xFFE9EDEF))
+        : _hovered
+            ? (widget.isDark ? const Color(0xFF2A3942).withValues(alpha: 0.65) : const Color(0xFFF5F6F6))
+            : Colors.transparent;
 
-    final border = isSelected
-        ? AppTheme.primary.withValues(alpha: 0.4)
-        : AppTheme.getBorder(isDark);
+    final borderColor = widget.isDark ? const Color(0xFF2A3942) : const Color(0xFFE9EDEF);
+    final textPrimary = widget.isDark ? const Color(0xFFE9EDEF) : const Color(0xFF111B21);
+    final textSecondary = widget.isDark ? const Color(0xFFAEBAC1) : const Color(0xFF667781);
 
-    String timeStr = '';
-    final now = DateTime.now();
-    final diff = now.difference(conversation.lastMessageAt);
-    if (diff.inDays == 0) {
-      timeStr = DateFormat('h:mm a').format(conversation.lastMessageAt.toLocal());
-    } else if (diff.inDays < 7) {
-      timeStr = DateFormat('E').format(conversation.lastMessageAt.toLocal());
-    } else {
-      timeStr = DateFormat('MMM d').format(conversation.lastMessageAt.toLocal());
+    String previewText = 'No messages yet';
+    bool showReadReceipt = false;
+    bool isRead = false;
+
+    if (lastMsg != null) {
+      final isOwn = lastMsg.senderId == widget.currentUserId;
+      if (lastMsg.isDeleted) {
+        previewText = lastMsg.deletedDisplayText(widget.currentUserId);
+      } else if (lastMsg.isSystem) {
+        previewText = lastMsg.content;
+      } else if (lastMsg.file != null) {
+        final nameShort = lastMsg.file!.name.length > 20
+            ? '${lastMsg.file!.name.substring(0, 20)}...'
+            : lastMsg.file!.name;
+        final prefix = isOwn ? 'You: ' : '${(lastMsg.senderName ?? 'Member').split(' ').first}: ';
+        previewText = '${prefix}Attachment: $nameShort';
+        if (isOwn) {
+          showReadReceipt = true;
+          isRead = lastMsg.status == 'read';
+        }
+      } else {
+        final body = lastMsg.content.replaceAll('\n', ' ');
+        final truncated = body.length > 32 ? '${body.substring(0, 32)}...' : body;
+        if (isOwn) {
+          previewText = 'You: $truncated';
+          showReadReceipt = true;
+          isRead = lastMsg.status == 'read';
+        } else {
+          final senderFirst = (lastMsg.senderName ?? 'Member').split(' ').first;
+          previewText = '$senderFirst: $truncated';
+        }
+      }
     }
 
-    return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: isSelected ? border : Colors.transparent),
-      ),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(14),
-        hoverColor: AppTheme.getCardHover(isDark),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-          child: Row(
-            children: [
-              // Avatar
-              _buildAvatar(isDark, isGroup),
-              const SizedBox(width: 12),
-              // Body
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+    final vehicleType = c.rideContext?.vehicleType ?? 'CAR';
+    final avatarIcon = vehicleType == 'BIKE'
+        ? Icons.two_wheeler_rounded
+        : vehicleType == 'CNG'
+            ? Icons.electric_rickshaw_rounded
+            : Icons.groups_rounded;
+
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: Material(
+        color: bgColor,
+        child: InkWell(
+          onTap: widget.onTap,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            decoration: BoxDecoration(
+              border: Border(bottom: BorderSide(color: borderColor, width: 1)),
+            ),
+            child: Row(
+              children: [
+                // Avatar Container with Online Dot (matching ChatBox.txt)
+                Stack(
                   children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            title,
-                            style: TextStyle(
-                              color: AppTheme.getTextPrimary(isDark),
-                              fontWeight: unread > 0 ? FontWeight.w800 : FontWeight.w600,
-                              fontSize: 14,
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
+                    Container(
+                      width: 56,
+                      height: 56,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: const LinearGradient(
+                          colors: [Color(0xFF00A884), Color(0xFF008069)],
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
                         ),
-                        const SizedBox(width: 6),
-                        Text(
-                          timeStr,
-                          style: TextStyle(
-                            color: unread > 0 ? AppTheme.primary : AppTheme.getTextMuted(isDark),
-                            fontSize: 11,
-                            fontWeight: unread > 0 ? FontWeight.bold : FontWeight.normal,
+                        boxShadow: [
+                          BoxShadow(
+                            color: const Color(0xFF00A884).withValues(alpha: 0.25),
+                            blurRadius: 6,
+                            offset: const Offset(0, 2),
                           ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-                    // Route & vehicle chips
-                    if (conversation.rideContext != null) ...[
-                      Row(
+                        ],
+                      ),
+                      child: Stack(
+                        alignment: Alignment.center,
                         children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
-                            decoration: BoxDecoration(
-                              color: _getVehicleBadgeColor(conversation.rideContext!.vehicleType).withValues(alpha: 0.15),
-                              borderRadius: BorderRadius.circular(4),
+                          Icon(avatarIcon, color: Colors.white, size: 26),
+                          Positioned(
+                            top: 4,
+                            left: 4,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                              decoration: BoxDecoration(
+                                color: Colors.black.withValues(alpha: 0.45),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Text(
+                                '$activeCount',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 9.5,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
                             ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Positioned(
+                      bottom: 0,
+                      right: 0,
+                      child: Container(
+                        width: 15,
+                        height: 15,
+                        decoration: BoxDecoration(
+                          color: isAnyOnline ? const Color(0xFF06AA06) : const Color(0xFFAEBAC1),
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: widget.isDark ? const Color(0xFF111B21) : Colors.white,
+                            width: 2,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(width: 14),
+
+                // Chat Info
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      // Chat Header (Title + Time)
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Expanded(
                             child: Text(
-                              conversation.rideContext!.vehicleType,
+                              title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                color: _getVehicleBadgeColor(conversation.rideContext!.vehicleType),
-                                fontSize: 9.5,
-                                fontWeight: FontWeight.bold,
+                                color: textPrimary,
+                                fontSize: 15,
+                                fontWeight: FontWeight.w600,
                               ),
                             ),
                           ),
                           const SizedBox(width: 6),
-                          Expanded(
-                            child: Text(
-                              '${conversation.rideContext!.originAddress.split(',').first.trim()} → ${conversation.rideContext!.destinationAddress.split(',').first.trim()}',
-                              style: TextStyle(
-                                color: AppTheme.getTextMuted(isDark),
-                                fontSize: 11,
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
+                          Text(
+                            lastMsg != null
+                                ? _formatTime(lastMsg.createdAt)
+                                : _formatTime(c.lastMessageAt),
+                            style: TextStyle(
+                              color: unreadCount > 0 ? const Color(0xFF00A884) : textSecondary,
+                              fontSize: 11.5,
+                              fontWeight: unreadCount > 0 ? FontWeight.w600 : FontWeight.normal,
                             ),
                           ),
                         ],
                       ),
                       const SizedBox(height: 4),
-                    ],
-                    // Last message preview & unread badge
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            lastMsg != null
-                                ? (lastMsg.isSystem ? '🔔 ${lastMsg.content}' : (lastMsg.senderName != null ? '${lastMsg.senderName!.split(' ').first}: ${lastMsg.content}' : lastMsg.content))
-                                : 'No messages yet',
-                            style: TextStyle(
-                              color: unread > 0 ? AppTheme.getTextPrimary(isDark) : AppTheme.getTextMuted(isDark),
-                              fontWeight: unread > 0 ? FontWeight.w600 : FontWeight.normal,
-                              fontSize: 12.5,
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        if (unread > 0)
-                          Container(
-                            margin: const EdgeInsets.only(left: 6),
-                            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: AppTheme.primary,
-                              borderRadius: BorderRadius.circular(10),
-                            ),
+
+                      // Chat Preview (Text + Checkmark + Unread Badge)
+                      Row(
+                        children: [
+                          Expanded(
                             child: Text(
-                              '$unread',
-                              style: const TextStyle(
-                                color: Colors.black,
-                                fontSize: 10.5,
-                                fontWeight: FontWeight.bold,
+                              previewText,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: textSecondary,
+                                fontSize: 13.5,
+                                fontStyle: (lastMsg?.isDeleted ?? false) ? FontStyle.italic : FontStyle.normal,
                               ),
                             ),
                           ),
-                      ],
-                    ),
-                  ],
+                          if (showReadReceipt) ...[
+                            const SizedBox(width: 5),
+                            Icon(
+                              Icons.done_all,
+                              size: 16,
+                              color: isRead ? const Color(0xFF53BDEB) : textSecondary,
+                            ),
+                          ],
+                          if (unreadCount > 0) ...[
+                            const SizedBox(width: 8),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                              constraints: const BoxConstraints(minWidth: 22),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF0CA70D),
+                                borderRadius: BorderRadius.circular(20),
+                              ),
+                              child: Text(
+                                '$unreadCount',
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
     );
-  }
-
-  Widget _buildAvatar(bool isDark, bool isGroup) {
-    if (isGroup) {
-      final activeRiders = conversation.participants.where((p) => p.active).length;
-      return Container(
-        width: 44,
-        height: 44,
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            colors: [AppTheme.violet.withValues(alpha: 0.3), AppTheme.primary.withValues(alpha: 0.3)],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-          ),
-          shape: BoxShape.circle,
-          border: Border.all(color: AppTheme.primary.withValues(alpha: 0.5)),
-        ),
-        child: Stack(
-          alignment: Alignment.center,
-          children: [
-            const Icon(Icons.groups_rounded, color: AppTheme.primaryLight, size: 22),
-            Positioned(
-              right: 0,
-              bottom: 0,
-              child: Container(
-                padding: const EdgeInsets.all(2),
-                decoration: const BoxDecoration(
-                  color: AppTheme.primary,
-                  shape: BoxShape.circle,
-                ),
-                child: Text(
-                  '$activeRiders',
-                  style: const TextStyle(color: Colors.black, fontSize: 9, fontWeight: FontWeight.bold),
-                ),
-              ),
-            ),
-          ],
-        ),
-      );
-    } else {
-      final title = conversation.getTitle(currentUserId);
-      final initial = title.isNotEmpty ? title[0].toUpperCase() : 'U';
-      return Stack(
-        children: [
-          CircleAvatar(
-            radius: 22,
-            backgroundColor: AppTheme.primary.withValues(alpha: 0.2),
-            child: Text(
-              initial,
-              style: const TextStyle(color: AppTheme.primary, fontWeight: FontWeight.bold, fontSize: 16),
-            ),
-          ),
-          Positioned(
-            right: 0,
-            bottom: 0,
-            child: Container(
-              width: 11,
-              height: 11,
-              decoration: BoxDecoration(
-                color: const Color(0xFF10B981),
-                shape: BoxShape.circle,
-                border: Border.all(color: isDark ? AppTheme.darkBackground : Colors.white, width: 2),
-              ),
-            ),
-          ),
-        ],
-      );
-    }
-  }
-
-  Color _getVehicleBadgeColor(String vehicleType) {
-    switch (vehicleType) {
-      case 'BIKE':
-        return Colors.orangeAccent;
-      case 'CNG':
-        return AppTheme.primary;
-      case 'CAR':
-        return AppTheme.violetLight;
-      default:
-        return AppTheme.secondary;
-    }
   }
 }

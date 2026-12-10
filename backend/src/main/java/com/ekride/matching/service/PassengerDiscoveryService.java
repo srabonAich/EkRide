@@ -132,8 +132,13 @@ public class PassengerDiscoveryService {
         }
 
         if (selectedCandidates.size() == 1) {
-            return routeInsertionEngine.evaluateCandidateInsertion(
+            RouteOptionDto single = routeInsertionEngine.evaluateCandidateInsertion(
                     origin, destination, selectedCandidates.get(0), currentUserId, currentUserName, baselineRoute, 1);
+            if (single != null) {
+                return single;
+            }
+            return routeInsertionEngine.buildMultiPassengerOption(
+                    origin, destination, selectedCandidates, currentUserId, currentUserName, baselineRoute, 1);
         } else {
             return routeInsertionEngine.buildMultiPassengerOption(
                     origin, destination, selectedCandidates, currentUserId, currentUserName, baselineRoute, 1);
@@ -371,7 +376,7 @@ public class PassengerDiscoveryService {
 
         CandidatePassengerDto c3 = new CandidatePassengerDto();
         c3.setRideId(103L);
-        c3.setPassengerId(4L);
+        c3.setPassengerId(16L);
         c3.setPassengerName("Sadia Rahman");
         c3.setUniversity("Dhaka University");
         c3.setRating(4.95);
@@ -419,7 +424,7 @@ public class PassengerDiscoveryService {
 
         CandidatePassengerDto c4 = new CandidatePassengerDto();
         c4.setRideId(104L);
-        c4.setPassengerId(5L);
+        c4.setPassengerId(17L);
         c4.setPassengerName("Abrar Fahim");
         c4.setUniversity(isBracOrigin ? "BUET" : isDuOrigin ? "IBA, University of Dhaka" : "BUET");
         c4.setRating(4.91);
@@ -468,7 +473,7 @@ public class PassengerDiscoveryService {
 
         CandidatePassengerDto c5 = new CandidatePassengerDto();
         c5.setRideId(105L);
-        c5.setPassengerId(6L);
+        c5.setPassengerId(18L);
         c5.setPassengerName("Mehjabin Chowdhury");
         c5.setUniversity(isBracOrigin ? "Dhaka Medical College" : "North South University");
         c5.setRating(4.87);
@@ -517,7 +522,7 @@ public class PassengerDiscoveryService {
 
         CandidatePassengerDto c6 = new CandidatePassengerDto();
         c6.setRideId(106L);
-        c6.setPassengerId(7L);
+        c6.setPassengerId(19L);
         c6.setPassengerName("Rafid Ahmed");
         c6.setUniversity(isBracOrigin ? "AIUB" : "BRAC University");
         c6.setRating(4.93);
@@ -679,7 +684,7 @@ public class PassengerDiscoveryService {
         // ─────────────────────────────────────────────────────────────
         CandidatePassengerDto c11 = new CandidatePassengerDto();
         c11.setRideId(111L);
-        c11.setPassengerId(12L);
+        c11.setPassengerId(20L);
         c11.setPassengerName("Tania Sultana");
         c11.setUniversity("Mirpur College");
         c11.setRating(4.70);

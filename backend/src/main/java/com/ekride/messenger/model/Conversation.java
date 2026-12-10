@@ -13,9 +13,12 @@ public class Conversation {
     @Column(name = "ride_id", nullable = false, unique = true)
     private Long rideId;
 
+    @Column(name = "title", length = 255)
+    private String title;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
-    private ConversationType type = ConversationType.DIRECT;
+    private ConversationType type = ConversationType.GROUP;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
@@ -34,7 +37,17 @@ public class Conversation {
 
     public Conversation(Long rideId, ConversationType type) {
         this.rideId = rideId;
-        this.type = type;
+        this.type = ConversationType.GROUP;
+        this.status = ConversationStatus.ACTIVE;
+        this.createdAt = Instant.now();
+        this.updatedAt = Instant.now();
+        this.lastMessageAt = Instant.now();
+    }
+
+    public Conversation(Long rideId, String title) {
+        this.rideId = rideId;
+        this.title = title;
+        this.type = ConversationType.GROUP;
         this.status = ConversationStatus.ACTIVE;
         this.createdAt = Instant.now();
         this.updatedAt = Instant.now();
@@ -47,8 +60,11 @@ public class Conversation {
     public Long getRideId() { return rideId; }
     public void setRideId(Long rideId) { this.rideId = rideId; }
 
+    public String getTitle() { return title; }
+    public void setTitle(String title) { this.title = title; }
+
     public ConversationType getType() { return type; }
-    public void setType(ConversationType type) { this.type = type; }
+    public void setType(ConversationType type) { this.type = ConversationType.GROUP; }
 
     public ConversationStatus getStatus() { return status; }
     public void setStatus(ConversationStatus status) { this.status = status; }
