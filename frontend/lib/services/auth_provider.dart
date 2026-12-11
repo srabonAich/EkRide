@@ -13,6 +13,14 @@ class AuthProvider extends ChangeNotifier {
   bool _isLoading = false;
   bool _isInitializing = false;
   String? _errorMessage;
+  String? _infoMessage;
+  String? _pendingVerificationEmail;
+  int _pendingInitialCooldownSeconds = 0;
+  String? _unverifiedLoginEmail;
+  int? _lastErrorStatusCode;
+  bool _isForgotPasswordOpen = false;
+  String? _forgotPasswordInitialEmail;
+  String? _prefilledLoginEmail;
 
   AuthProvider(this.apiService, {TokenStorage? tokenStorage})
       : _tokenStorage = tokenStorage ?? TokenStorage();
@@ -22,17 +30,86 @@ class AuthProvider extends ChangeNotifier {
   bool get isLoading => _isLoading;
   bool get isInitializing => _isInitializing;
   String? get errorMessage => _errorMessage;
+  String? get infoMessage => _infoMessage;
+  String? get pendingVerificationEmail => _pendingVerificationEmail;
+  int get pendingInitialCooldownSeconds => _pendingInitialCooldownSeconds;
+  String? get unverifiedLoginEmail => _unverifiedLoginEmail;
+  bool get requiresEmailVerification => _unverifiedLoginEmail != null;
+  int? get lastErrorStatusCode => _lastErrorStatusCode;
+  bool get isForgotPasswordOpen => _isForgotPasswordOpen;
+  String? get forgotPasswordInitialEmail => _forgotPasswordInitialEmail;
+  String? get prefilledLoginEmail => _prefilledLoginEmail;
   bool get isAuthenticated => _token != null && _currentUser != null;
 
+  String? consumePrefilledLoginEmail() {
+    final value = _prefilledLoginEmail;
+    _prefilledLoginEmail = null;
+    return value;
+  }
+
+  void openForgotPassword([String? initialEmail]) {
+    _isForgotPasswordOpen = true;
+    final trimmed = initialEmail?.trim();
+    _forgotPasswordInitialEmail =
+        (trimmed != null && trimmed.isNotEmpty) ? trimmed : null;
+    _errorMessage = null;
+    _infoMessage = null;
+    _unverifiedLoginEmail = null;
+    _lastErrorStatusCode = null;
+    notifyListeners();
+  }
+
+  void closeForgotPassword() {
+    _isForgotPasswordOpen = false;
+    _forgotPasswordInitialEmail = null;
+    _errorMessage = null;
+    _infoMessage = null;
+    _unverifiedLoginEmail = null;
+    _lastErrorStatusCode = null;
+    notifyListeners();
+  }
+
   void clearError() {
-    if (_errorMessage != null) {
+    if (_errorMessage != null ||
+        _infoMessage != null ||
+        _unverifiedLoginEmail != null ||
+        _lastErrorStatusCode != null) {
       _errorMessage = null;
+      _infoMessage = null;
+      _unverifiedLoginEmail = null;
+      _lastErrorStatusCode = null;
       notifyListeners();
     }
   }
 
   void setValidationError(String message) {
     _errorMessage = message;
+    _infoMessage = null;
+    _unverifiedLoginEmail = null;
+    _lastErrorStatusCode = null;
+    notifyListeners();
+  }
+
+  void openVerificationForEmail(
+    String email, {
+    int initialCooldownSeconds = 0,
+  }) {
+    _pendingVerificationEmail = email.trim().toLowerCase();
+    _pendingInitialCooldownSeconds = initialCooldownSeconds;
+    _errorMessage = null;
+    _infoMessage = null;
+    _unverifiedLoginEmail = null;
+    _lastErrorStatusCode = null;
+    notifyListeners();
+  }
+
+  void clearPendingVerification() {
+    _pendingVerificationEmail = null;
+    _pendingInitialCooldownSeconds = 0;
+    _errorMessage = null;
+    _infoMessage = null;
+    _unverifiedLoginEmail = null;
+    _lastErrorStatusCode = null;
     notifyListeners();
   }
 
@@ -75,6 +152,9 @@ class AuthProvider extends ChangeNotifier {
     if (_isLoading) return false;
     _isLoading = true;
     _errorMessage = null;
+    _infoMessage = null;
+    _unverifiedLoginEmail = null;
+    _lastErrorStatusCode = null;
     notifyListeners();
 
     try {
@@ -87,9 +167,22 @@ class AuthProvider extends ChangeNotifier {
       apiService.setToken(receivedToken);
       _tokenStorage.writeToken(receivedToken);
       _currentUser = User.fromJson(res);
+      _pendingVerificationEmail = null;
+      _pendingInitialCooldownSeconds = 0;
+      _isForgotPasswordOpen = false;
+      _forgotPasswordInitialEmail = null;
       _isLoading = false;
       notifyListeners();
       return true;
+    } on ApiException catch (e) {
+      _errorMessage = e.message;
+      _lastErrorStatusCode = e.statusCode;
+      if (e.statusCode == 403) {
+        _unverifiedLoginEmail = email.trim().toLowerCase();
+      }
+      _isLoading = false;
+      notifyListeners();
+      return false;
     } catch (e) {
       _errorMessage = e.toString().replaceFirst('Exception: ', '');
       _isLoading = false;
@@ -110,6 +203,9 @@ class AuthProvider extends ChangeNotifier {
     if (_isLoading) return false;
     _isLoading = true;
     _errorMessage = null;
+    _infoMessage = null;
+    _unverifiedLoginEmail = null;
+    _lastErrorStatusCode = null;
     notifyListeners();
 
     try {
@@ -122,6 +218,38 @@ class AuthProvider extends ChangeNotifier {
         studentId: studentId,
         role: role,
       );
+      final registeredEmail =
+          ((res['email'] as String?) ?? email).trim().toLowerCase();
+      _clearAuthState();
+      _pendingVerificationEmail = registeredEmail;
+      _pendingInitialCooldownSeconds = 60;
+      _isLoading = false;
+      notifyListeners();
+      return true;
+    } on ApiException catch (e) {
+      _errorMessage = e.message;
+      _lastErrorStatusCode = e.statusCode;
+      _isLoading = false;
+      notifyListeners();
+      return false;
+    } catch (e) {
+      _errorMessage = e.toString().replaceFirst('Exception: ', '');
+      _isLoading = false;
+      notifyListeners();
+      return false;
+    }
+  }
+
+  Future<bool> verifyEmail(String email, String otp) async {
+    if (_isLoading) return false;
+    _isLoading = true;
+    _errorMessage = null;
+    _infoMessage = null;
+    _lastErrorStatusCode = null;
+    notifyListeners();
+
+    try {
+      final res = await apiService.verifyEmail(email: email, otp: otp);
       final receivedToken = res['token'] as String?;
       if (receivedToken == null || receivedToken.isEmpty) {
         throw ApiException('Server did not return an authentication token.');
@@ -130,9 +258,114 @@ class AuthProvider extends ChangeNotifier {
       apiService.setToken(receivedToken);
       _tokenStorage.writeToken(receivedToken);
       _currentUser = User.fromJson(res);
+      _pendingVerificationEmail = null;
+      _pendingInitialCooldownSeconds = 0;
+      _unverifiedLoginEmail = null;
       _isLoading = false;
       notifyListeners();
       return true;
+    } on ApiException catch (e) {
+      _errorMessage = e.message;
+      _lastErrorStatusCode = e.statusCode;
+      _isLoading = false;
+      notifyListeners();
+      return false;
+    } catch (e) {
+      _errorMessage = e.toString().replaceFirst('Exception: ', '');
+      _isLoading = false;
+      notifyListeners();
+      return false;
+    }
+  }
+
+  Future<bool> resendOtp(String email) async {
+    if (_isLoading) return false;
+    _isLoading = true;
+    _errorMessage = null;
+    _infoMessage = null;
+    _lastErrorStatusCode = null;
+    notifyListeners();
+
+    try {
+      final message = await apiService.resendOtp(email: email);
+      _infoMessage = message;
+      _isLoading = false;
+      notifyListeners();
+      return true;
+    } on ApiException catch (e) {
+      _errorMessage = e.message;
+      _lastErrorStatusCode = e.statusCode;
+      _isLoading = false;
+      notifyListeners();
+      return false;
+    } catch (e) {
+      _errorMessage = e.toString().replaceFirst('Exception: ', '');
+      _isLoading = false;
+      notifyListeners();
+      return false;
+    }
+  }
+
+  Future<bool> requestPasswordReset(String email) async {
+    if (_isLoading) return false;
+    _isLoading = true;
+    _errorMessage = null;
+    _infoMessage = null;
+    _lastErrorStatusCode = null;
+    notifyListeners();
+
+    try {
+      final message = await apiService.forgotPassword(email: email);
+      _infoMessage = message;
+      _isLoading = false;
+      notifyListeners();
+      return true;
+    } on ApiException catch (e) {
+      _errorMessage = e.message;
+      _lastErrorStatusCode = e.statusCode;
+      _isLoading = false;
+      notifyListeners();
+      return false;
+    } catch (e) {
+      _errorMessage = e.toString().replaceFirst('Exception: ', '');
+      _isLoading = false;
+      notifyListeners();
+      return false;
+    }
+  }
+
+  Future<bool> resetPassword({
+    required String email,
+    required String otp,
+    required String newPassword,
+  }) async {
+    if (_isLoading) return false;
+    _isLoading = true;
+    _errorMessage = null;
+    _infoMessage = null;
+    _lastErrorStatusCode = null;
+    notifyListeners();
+
+    try {
+      final message = await apiService.resetPassword(
+        email: email,
+        otp: otp,
+        newPassword: newPassword,
+      );
+      _clearAuthState();
+      _isForgotPasswordOpen = false;
+      _forgotPasswordInitialEmail = null;
+      _prefilledLoginEmail = email.trim().toLowerCase();
+      _infoMessage = message;
+      _isLoading = false;
+      notifyListeners();
+      return true;
+    } on ApiException catch (e) {
+      _errorMessage = e.message;
+      _lastErrorStatusCode = e.statusCode;
+      _isLoading = false;
+      notifyListeners();
+      return false;
     } catch (e) {
       _errorMessage = e.toString().replaceFirst('Exception: ', '');
       _isLoading = false;
@@ -236,6 +469,14 @@ class AuthProvider extends ChangeNotifier {
   void logout() {
     _clearAuthState();
     _errorMessage = null;
+    _infoMessage = null;
+    _pendingVerificationEmail = null;
+    _pendingInitialCooldownSeconds = 0;
+    _unverifiedLoginEmail = null;
+    _lastErrorStatusCode = null;
+    _isForgotPasswordOpen = false;
+    _forgotPasswordInitialEmail = null;
+    _prefilledLoginEmail = null;
     notifyListeners();
   }
 

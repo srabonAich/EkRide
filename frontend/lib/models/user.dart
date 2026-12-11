@@ -11,6 +11,7 @@ class User {
   final String? profilePhotoUrl;
   final String role;
   final double rating;
+  final bool emailVerified;
   final DateTime? createdAt;
 
   User({
@@ -26,6 +27,7 @@ class User {
     this.profilePhotoUrl,
     required this.role,
     required this.rating,
+    this.emailVerified = true,
     this.createdAt,
   });
 
@@ -43,6 +45,7 @@ class User {
       profilePhotoUrl: json['profilePhotoUrl'],
       role: json['role'] ?? 'PASSENGER',
       rating: (json['rating'] is num) ? (json['rating'] as num).toDouble() : 5.0,
+      emailVerified: json['emailVerified'] is bool ? json['emailVerified'] as bool : true,
       createdAt: json['createdAt'] is String
           ? DateTime.tryParse(json['createdAt'])
           : null,

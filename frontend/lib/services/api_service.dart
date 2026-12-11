@@ -35,6 +35,10 @@ class ApiService {
     return trimmed.startsWith('/') ? '$originUrl$trimmed' : '$originUrl/$trimmed';
   }
 
+  final http.Client? _httpClient;
+
+  ApiService({http.Client? httpClient}) : _httpClient = httpClient;
+
   String? _token;
 
   void setToken(String? token) {
@@ -42,6 +46,17 @@ class ApiService {
   }
 
   String? get token => _token;
+
+  Future<http.Response> _post(
+    Uri uri, {
+    Map<String, String>? headers,
+    Object? body,
+  }) {
+    if (_httpClient != null) {
+      return _httpClient.post(uri, headers: headers, body: body);
+    }
+    return http.post(uri, headers: headers, body: body);
+  }
 
   Map<String, String> get _headers {
     final map = {'Content-Type': 'application/json'};
@@ -151,7 +166,7 @@ class ApiService {
     }
 
     final response = await _perform(
-      () => http.post(
+      () => _post(
         Uri.parse('$baseUrl/auth/register'),
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode(payload),
@@ -166,6 +181,113 @@ class ApiService {
     }
     throw ApiException(
       _extractErrorMessage(response, data, 'Registration failed'),
+      statusCode: response.statusCode,
+    );
+  }
+
+  Future<Map<String, dynamic>> verifyEmail({
+    required String email,
+    required String otp,
+  }) async {
+    final response = await _perform(
+      () => _post(
+        Uri.parse('$baseUrl/auth/verify-email'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'email': email.trim(),
+          'otp': otp.trim(),
+        }),
+      ),
+    );
+    final data = _decodeJsonObject(response);
+    if (response.statusCode >= 200 &&
+        response.statusCode < 300 &&
+        data['success'] == true &&
+        data['data'] is Map<String, dynamic>) {
+      return data['data'] as Map<String, dynamic>;
+    }
+    throw ApiException(
+      _extractErrorMessage(response, data, 'Email verification failed'),
+      statusCode: response.statusCode,
+    );
+  }
+
+  Future<String> resendOtp({required String email}) async {
+    final response = await _perform(
+      () => _post(
+        Uri.parse('$baseUrl/auth/resend-otp'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({'email': email.trim()}),
+      ),
+    );
+    final data = _decodeJsonObject(response);
+    if (response.statusCode >= 200 &&
+        response.statusCode < 300 &&
+        data['success'] == true) {
+      final msg = data['message'];
+      if (msg is String && msg.trim().isNotEmpty) {
+        return msg.trim();
+      }
+      return 'A new verification OTP has been sent to your university email.';
+    }
+    throw ApiException(
+      _extractErrorMessage(response, data, 'Failed to resend OTP'),
+      statusCode: response.statusCode,
+    );
+  }
+
+  Future<String> forgotPassword({required String email}) async {
+    final response = await _perform(
+      () => _post(
+        Uri.parse('$baseUrl/auth/forgot-password'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({'email': email.trim()}),
+      ),
+    );
+    final data = _decodeJsonObject(response);
+    if (response.statusCode >= 200 &&
+        response.statusCode < 300 &&
+        data['success'] == true) {
+      final msg = data['message'];
+      if (msg is String && msg.trim().isNotEmpty) {
+        return msg.trim();
+      }
+      return 'If an account exists for this email, a password reset code has been sent.';
+    }
+    throw ApiException(
+      _extractErrorMessage(response, data, 'Failed to request password reset'),
+      statusCode: response.statusCode,
+    );
+  }
+
+  Future<String> resetPassword({
+    required String email,
+    required String otp,
+    required String newPassword,
+  }) async {
+    final response = await _perform(
+      () => _post(
+        Uri.parse('$baseUrl/auth/reset-password'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'email': email.trim(),
+          'otp': otp.trim(),
+          'newPassword': newPassword,
+        }),
+      ),
+    );
+    final data = _decodeJsonObject(response);
+    if (response.statusCode >= 200 &&
+        response.statusCode < 300 &&
+        data['success'] == true) {
+      final msg = data['message'];
+      if (msg is String && msg.trim().isNotEmpty) {
+        return msg.trim();
+      }
+      return 'Password reset successfully. You can now sign in with your new password.';
+    }
+    throw ApiException(
+      _extractErrorMessage(response, data, 'Failed to reset password'),
       statusCode: response.statusCode,
     );
   }

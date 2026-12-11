@@ -1,10 +1,18 @@
 package com.ekride.users;
 
 import com.ekride.auth.AuthController;
+import com.ekride.auth.EmailNotVerifiedException;
+import com.ekride.auth.EmailOtp;
+import com.ekride.auth.EmailOtpRepository;
+import com.ekride.auth.EmailService;
+import com.ekride.auth.OtpPurpose;
+import com.ekride.auth.OtpService;
+import com.ekride.auth.UniversityEmailValidator;
 import com.ekride.auth.dto.AuthRequest;
 import com.ekride.auth.dto.AuthResponse;
 import com.ekride.auth.dto.RegisterRequest;
 import com.ekride.common.ApiResponse;
+import com.ekride.config.AuthProperties;
 import com.ekride.security.JwtService;
 import com.ekride.users.dto.UpdateProfileRequest;
 import com.ekride.users.dto.UserProfileDto;
@@ -27,10 +35,13 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class AuthAndProfileTest {
@@ -48,23 +59,43 @@ class AuthAndProfileTest {
     Path tempDir;
 
     private UserRepository userRepository;
+    private EmailOtpRepository emailOtpRepository;
     private AvatarStorageService avatarStorageService;
     private UserService userService;
     private AuthenticationManager authenticationManager;
     private PasswordEncoder passwordEncoder;
     private JwtService jwtService;
+    private AuthProperties authProperties;
+    private UniversityEmailValidator universityEmailValidator;
+    private EmailService emailService;
+    private OtpService otpService;
     private AuthController authController;
     private ObjectMapper objectMapper;
 
     @BeforeEach
     void setUp() {
         userRepository = Mockito.mock(UserRepository.class);
+        emailOtpRepository = Mockito.mock(EmailOtpRepository.class);
+        when(emailOtpRepository.findByEmailAndPurposeAndUsedAtIsNull(any(), any())).thenReturn(List.of());
+        when(emailOtpRepository.save(any(EmailOtp.class))).thenAnswer(inv -> inv.getArgument(0));
+
         avatarStorageService = new AvatarStorageService(tempDir.toString());
         userService = new UserService(userRepository, avatarStorageService);
         authenticationManager = Mockito.mock(AuthenticationManager.class);
         passwordEncoder = new BCryptPasswordEncoder();
         jwtService = new JwtService("404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970", 86400000L);
-        authController = new AuthController(authenticationManager, userRepository, userService, passwordEncoder, jwtService);
+        authProperties = new AuthProperties();
+        universityEmailValidator = new UniversityEmailValidator(authProperties);
+        emailService = Mockito.mock(EmailService.class);
+        otpService = new OtpService(emailOtpRepository, passwordEncoder, emailService, authProperties);
+        authController = new AuthController(
+                authenticationManager,
+                userRepository,
+                userService,
+                passwordEncoder,
+                jwtService,
+                universityEmailValidator,
+                otpService);
         objectMapper = new ObjectMapper().registerModule(new JavaTimeModule());
     }
 
@@ -112,19 +143,19 @@ class AuthAndProfileTest {
     }
 
     @Test
-    @DisplayName("Register normalizes BD phone, hashes password, and returns 201 with JWT")
+    @DisplayName("Register normalizes BD phone, hashes password, sends OTP, and returns 201 without JWT")
     void registerSuccess() {
         RegisterRequest req = new RegisterRequest();
-        req.setEmail("  NewUser@Univ.edu ");
+        req.setEmail("  NewUser@CS.DU.AC.BD ");
         req.setPassword("secret123");
         req.setFullName("New Student");
         req.setPhone(" 01711223344 ");
-        req.setUniversity("BUET");
+        req.setUniversity("Dhaka University");
         req.setGender("Female");
         req.setBio("CS undergrad");
         req.setEmergencyContact("+8801700000099");
 
-        when(userRepository.existsByEmail("newuser@univ.edu")).thenReturn(false);
+        when(userRepository.findByEmail("newuser@cs.du.ac.bd")).thenReturn(Optional.empty());
         when(userRepository.existsByPhone("+8801711223344")).thenReturn(false);
         when(userRepository.save(any(User.class))).thenAnswer(inv -> {
             User saved = inv.getArgument(0);
@@ -138,36 +169,58 @@ class AuthAndProfileTest {
         assertNotNull(resp.getBody());
         assertTrue(resp.getBody().isSuccess());
         AuthResponse data = resp.getBody().getData();
-        assertNotNull(data.getToken());
-        assertEquals("newuser@univ.edu", data.getEmail());
+        assertNull(data.getToken());
+        assertFalse(data.isEmailVerified());
+        assertEquals("newuser@cs.du.ac.bd", data.getEmail());
         assertEquals("+8801711223344", data.getPhone());
         assertEquals("Female", data.getGender());
         assertEquals("CS undergrad", data.getBio());
         assertEquals("+8801700000099", data.getEmergencyContact());
+        verify(emailService).sendOtpEmail(
+                eq("newuser@cs.du.ac.bd"),
+                eq("New Student"),
+                any(),
+                eq(OtpPurpose.SIGNUP_VERIFICATION),
+                eq(10));
     }
 
     @Test
-    @DisplayName("Register rejects duplicate email, duplicate normalized BD phone, and ADMIN role")
+    @DisplayName("Register rejects verified duplicate email, duplicate normalized BD phone, invalid domain, and ADMIN role")
     void registerRejections() {
         RegisterRequest req = new RegisterRequest();
-        req.setEmail("dup@univ.edu");
+        req.setEmail("dup@du.ac.bd");
         req.setPassword("secret123");
         req.setFullName("Dup User");
         req.setPhone("01711000001");
 
-        when(userRepository.existsByEmail("dup@univ.edu")).thenReturn(true);
+        User verifiedExisting = new User();
+        verifiedExisting.setId(1L);
+        verifiedExisting.setEmail("dup@du.ac.bd");
+        verifiedExisting.setEmailVerified(true);
+
+        when(userRepository.findByEmail("dup@du.ac.bd")).thenReturn(Optional.of(verifiedExisting));
         assertThrows(IllegalStateException.class, () -> authController.register(req));
 
-        when(userRepository.existsByEmail("dup@univ.edu")).thenReturn(false);
+        when(userRepository.findByEmail("dup@du.ac.bd")).thenReturn(Optional.empty());
         when(userRepository.existsByPhone("+8801711000001")).thenReturn(true);
         assertThrows(IllegalStateException.class, () -> authController.register(req));
 
         req.setRole(Role.ADMIN);
         assertThrows(IllegalArgumentException.class, () -> authController.register(req));
+
+        req.setRole(Role.PASSENGER);
+        req.setEmail("student@gmail.com");
+        assertThrows(IllegalArgumentException.class, () -> authController.register(req));
+
+        req.setEmail("student@univ.edu");
+        assertThrows(IllegalArgumentException.class, () -> authController.register(req));
+
+        req.setEmail("student@notnorthsouth.edu");
+        assertThrows(IllegalArgumentException.class, () -> authController.register(req));
     }
 
     @Test
-    @DisplayName("Login verifies credentials and rejects bad password")
+    @DisplayName("Login verifies credentials, allows verified users, blocks unverified users, and rejects bad password")
     void loginSuccessAndFailure() {
         User user = new User();
         user.setId(10L);
@@ -175,6 +228,7 @@ class AuthAndProfileTest {
         user.setPasswordHash(passwordEncoder.encode("password123"));
         user.setFullName("Abrar Rahman");
         user.setRole(Role.PASSENGER);
+        user.setEmailVerified(true);
 
         AuthRequest valid = new AuthRequest();
         valid.setEmail("student1@univ.edu");
@@ -184,6 +238,10 @@ class AuthAndProfileTest {
         ResponseEntity<ApiResponse<AuthResponse>> resp = authController.login(valid);
         assertEquals(HttpStatus.OK, resp.getStatusCode());
         assertNotNull(resp.getBody().getData().getToken());
+        assertTrue(resp.getBody().getData().isEmailVerified());
+
+        user.setEmailVerified(false);
+        assertThrows(EmailNotVerifiedException.class, () -> authController.login(valid));
 
         AuthRequest wrong = new AuthRequest();
         wrong.setEmail("student1@univ.edu");

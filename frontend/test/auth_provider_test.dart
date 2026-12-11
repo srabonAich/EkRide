@@ -1,9 +1,14 @@
+import 'dart:convert';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:provider/provider.dart';
 import 'package:ekride_frontend/core/phone_validator.dart';
+import 'package:ekride_frontend/core/university_email_validator.dart';
 import 'package:ekride_frontend/models/user.dart';
+import 'package:ekride_frontend/screens/auth_screen.dart';
 import 'package:ekride_frontend/screens/profile_screen.dart';
 import 'package:ekride_frontend/services/api_service.dart';
 import 'package:ekride_frontend/services/app_settings_provider.dart';
@@ -46,6 +51,14 @@ class _FakeApiService extends ApiService {
   ApiException? profileError;
   Map<String, dynamic>? authResponseToReturn;
   ApiException? authError;
+  Map<String, dynamic>? verifyResponseToReturn;
+  ApiException? verifyError;
+  String? resendMessageToReturn;
+  ApiException? resendError;
+  String? forgotMessageToReturn;
+  ApiException? forgotError;
+  String? resetMessageToReturn;
+  ApiException? resetError;
   User? updatedUserToReturn;
   ApiException? updateError;
   ApiException? photoError;
@@ -138,6 +151,40 @@ class _FakeApiService extends ApiService {
   }) async {
     if (authError != null) throw authError!;
     return authResponseToReturn!;
+  }
+
+  @override
+  Future<Map<String, dynamic>> verifyEmail({
+    required String email,
+    required String otp,
+  }) async {
+    if (verifyError != null) throw verifyError!;
+    return verifyResponseToReturn!;
+  }
+
+  @override
+  Future<String> resendOtp({required String email}) async {
+    if (resendError != null) throw resendError!;
+    return resendMessageToReturn ??
+        'A new verification OTP has been sent to your university email';
+  }
+
+  @override
+  Future<String> forgotPassword({required String email}) async {
+    if (forgotError != null) throw forgotError!;
+    return forgotMessageToReturn ??
+        'If an account exists for this email, a password reset code has been sent.';
+  }
+
+  @override
+  Future<String> resetPassword({
+    required String email,
+    required String otp,
+    required String newPassword,
+  }) async {
+    if (resetError != null) throw resetError!;
+    return resetMessageToReturn ??
+        'Password reset successfully. You can now sign in with your new password.';
   }
 }
 
@@ -371,5 +418,541 @@ void main() {
     expect(find.text('Profile photo updated.'), findsOneWidget);
     expect(find.text('Change Photo'), findsOneWidget);
     expect(find.text('Remove Photo'), findsOneWidget);
+    expect(find.text('Verified Email'), findsOneWidget);
+  });
+
+  test('UniversityEmailValidator allows Dhaka university domains and rejects spoofs', () {
+    const allowed = [
+      'student@du.ac.bd',
+      'srabon@cs.du.ac.bd',
+      'srabon-2022115890@cs.du.ac.bd',
+      'USER@EEE.DU.AC.BD',
+      'std@ug.buet.ac.bd',
+      'std@g.bracu.ac.bd',
+      'std@northsouth.edu',
+      'std@bscse.uiu.ac.bd',
+      'std@diu.edu.bd',
+      'std@daffodilvarsity.edu.bd',
+      'std@uap-bd.edu',
+      'std@presidency.edu.bd',
+    ];
+    for (final email in allowed) {
+      expect(
+        UniversityEmailValidator.validateForSignUp(email),
+        isNull,
+        reason: 'Expected allowed: $email',
+      );
+    }
+
+    const rejected = [
+      'user@fakedu.ac.bd',
+      'user@du.ac.bd.evil.com',
+      'user@buet.ac.bd.evil.com',
+      'user@notnorthsouth.edu',
+      'user@gmail.com',
+      'student@univ.edu',
+      'user@.du.ac.bd',
+      'user@foo..du.ac.bd',
+    ];
+    for (final email in rejected) {
+      expect(
+        UniversityEmailValidator.validateForSignUp(email),
+        isNotNull,
+        reason: 'Expected rejected: $email',
+      );
+    }
+  });
+
+  test('Register does not persist token; verifyEmail persists token and logs user in', () async {
+    final storage = _FakeTokenStorage();
+    final api = _FakeApiService()
+      ..authResponseToReturn = {
+        'token': null,
+        'id': 42,
+        'email': 'srabon-2022115890@cs.du.ac.bd',
+        'fullName': 'Srabon DU',
+        'role': 'PASSENGER',
+        'rating': 5.0,
+        'emailVerified': false,
+      }
+      ..verifyResponseToReturn = {
+        'token': 'verified-jwt-42',
+        'id': 42,
+        'email': 'srabon-2022115890@cs.du.ac.bd',
+        'fullName': 'Srabon DU',
+        'role': 'PASSENGER',
+        'rating': 5.0,
+        'emailVerified': true,
+      };
+
+    final auth = AuthProvider(api, tokenStorage: storage);
+    final registered = await auth.register(
+      email: 'srabon-2022115890@cs.du.ac.bd',
+      password: 'password123',
+      fullName: 'Srabon DU',
+    );
+
+    expect(registered, isTrue);
+    expect(auth.isAuthenticated, isFalse);
+    expect(auth.token, isNull);
+    expect(storage.readToken(), isNull);
+    expect(api.token, isNull);
+    expect(auth.pendingVerificationEmail, 'srabon-2022115890@cs.du.ac.bd');
+    expect(auth.pendingInitialCooldownSeconds, 60);
+
+    final verified = await auth.verifyEmail('srabon-2022115890@cs.du.ac.bd', '123456');
+    expect(verified, isTrue);
+    expect(auth.isAuthenticated, isTrue);
+    expect(auth.token, 'verified-jwt-42');
+    expect(storage.readToken(), 'verified-jwt-42');
+    expect(auth.pendingVerificationEmail, isNull);
+    expect(auth.currentUser?.emailVerified, isTrue);
+  });
+
+  test('Unverified 403 login signals verification needed and resendOtp handles success + 429', () async {
+    final storage = _FakeTokenStorage();
+    final api = _FakeApiService()
+      ..authError = ApiException(
+        'Please verify your university email before signing in',
+        statusCode: 403,
+      );
+
+    final auth = AuthProvider(api, tokenStorage: storage);
+    final loginOk = await auth.login('pending@cs.du.ac.bd', 'password123');
+
+    expect(loginOk, isFalse);
+    expect(auth.isAuthenticated, isFalse);
+    expect(auth.requiresEmailVerification, isTrue);
+    expect(auth.unverifiedLoginEmail, 'pending@cs.du.ac.bd');
+    expect(auth.errorMessage, 'Please verify your university email before signing in');
+
+    auth.openVerificationForEmail(auth.unverifiedLoginEmail!);
+    expect(auth.pendingVerificationEmail, 'pending@cs.du.ac.bd');
+    expect(auth.pendingInitialCooldownSeconds, 0);
+
+    api.resendMessageToReturn = 'A new verification OTP has been sent to your university email';
+    final resendOk = await auth.resendOtp('pending@cs.du.ac.bd');
+    expect(resendOk, isTrue);
+    expect(auth.infoMessage, 'A new verification OTP has been sent to your university email');
+
+    api.resendError = ApiException(
+      'Please wait 45 seconds before requesting a new OTP',
+      statusCode: 429,
+    );
+    final rateLimited = await auth.resendOtp('pending@cs.du.ac.bd');
+    expect(rateLimited, isFalse);
+    expect(auth.lastErrorStatusCode, 429);
+    expect(auth.errorMessage, 'Please wait 45 seconds before requesting a new OTP');
+  });
+
+  test('ApiService register, verifyEmail, and resendOtp handle HTTP contracts', () async {
+    final mockClient = MockClient((request) async {
+      final path = request.url.path;
+      if (path.endsWith('/auth/register')) {
+        return http.Response(
+          jsonEncode({
+            'success': true,
+            'message': 'Registration successful',
+            'data': {
+              'token': null,
+              'id': 11,
+              'email': 'std@du.ac.bd',
+              'fullName': 'DU Student',
+              'role': 'PASSENGER',
+              'rating': 5.0,
+              'emailVerified': false,
+            },
+          }),
+          201,
+        );
+      }
+      if (path.endsWith('/auth/verify-email')) {
+        return http.Response(
+          jsonEncode({
+            'success': true,
+            'message': 'Email verified successfully',
+            'data': {
+              'token': 'jwt-abc',
+              'id': 11,
+              'email': 'std@du.ac.bd',
+              'fullName': 'DU Student',
+              'role': 'PASSENGER',
+              'rating': 5.0,
+              'emailVerified': true,
+            },
+          }),
+          200,
+        );
+      }
+      if (path.endsWith('/auth/resend-otp')) {
+        return http.Response(
+          jsonEncode({
+            'success': false,
+            'message': 'Please wait 52 seconds before requesting a new OTP',
+            'data': null,
+          }),
+          429,
+        );
+      }
+      return http.Response('{}', 404);
+    });
+
+    final api = ApiService(httpClient: mockClient);
+    final reg = await api.register(
+      email: 'std@du.ac.bd',
+      password: 'password123',
+      fullName: 'DU Student',
+    );
+    expect(reg['token'], isNull);
+    expect(reg['emailVerified'], isFalse);
+
+    final verified = await api.verifyEmail(email: 'std@du.ac.bd', otp: '123456');
+    expect(verified['token'], 'jwt-abc');
+    expect(verified['emailVerified'], isTrue);
+
+    expect(
+      () => api.resendOtp(email: 'std@du.ac.bd'),
+      throwsA(
+        isA<ApiException>()
+            .having((e) => e.statusCode, 'statusCode', 429)
+            .having((e) => e.message, 'message', contains('52 seconds')),
+      ),
+    );
+  });
+
+  testWidgets('AuthScreen validates DU email on Sign Up, navigates to OTP screen, and supports 403 Verify Email jump',
+      (WidgetTester tester) async {
+    final storage = _FakeTokenStorage();
+    final api = _FakeApiService()
+      ..authResponseToReturn = {
+        'token': null,
+        'id': 88,
+        'email': 'student@g.bracu.ac.bd',
+        'fullName': 'BRACU Student',
+        'role': 'PASSENGER',
+        'rating': 5.0,
+        'emailVerified': false,
+      }
+      ..verifyResponseToReturn = {
+        'token': 'jwt-88',
+        'id': 88,
+        'email': 'student@g.bracu.ac.bd',
+        'fullName': 'BRACU Student',
+        'role': 'PASSENGER',
+        'rating': 5.0,
+        'emailVerified': true,
+      };
+
+    final auth = AuthProvider(api, tokenStorage: storage);
+
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider(create: (_) => AppSettingsProvider()),
+          ChangeNotifierProvider<AuthProvider>.value(value: auth),
+        ],
+        child: const MaterialApp(home: AuthScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Switch to Register tab
+    await tester.tap(find.text('Register Account'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextField).at(0), 'CS Student');
+    await tester.enterText(find.byType(TextField).at(1), 'student@gmail.com');
+    await tester.enterText(find.byType(TextField).at(2), 'password123');
+    await tester.ensureVisible(find.text('Create Student Account'));
+    await tester.tap(find.text('Create Student Account'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text(UniversityEmailValidator.invalidDhakaUniversityEmailMessage),
+      findsOneWidget,
+    );
+    expect(auth.pendingVerificationEmail, isNull);
+
+    // Fix email to valid Dhaka university subdomain -> moves to OtpVerificationScreen
+    await tester.enterText(find.byType(TextField).at(1), 'student@g.bracu.ac.bd');
+    await tester.ensureVisible(find.text('Create Student Account'));
+    await tester.tap(find.text('Create Student Account'));
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.text('Verify University Email'), findsOneWidget);
+    expect(find.text('student@g.bracu.ac.bd'), findsOneWidget);
+    expect(find.text('Resend OTP (60s)'), findsOneWidget);
+
+    // Back / Change Email returns to AuthScreen
+    await tester.ensureVisible(find.text('Back / Change Email'));
+    await tester.tap(find.text('Back / Change Email'));
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('Verify University Email'), findsNothing);
+    expect(auth.pendingVerificationEmail, isNull);
+
+    // Switch to Sign In tab and simulate 403 unverified login
+    await tester.ensureVisible(find.text('Sign In'));
+    await tester.tap(find.text('Sign In'));
+    await tester.pumpAndSettle();
+    api.authError = ApiException(
+      'Please verify your university email before signing in',
+      statusCode: 403,
+    );
+    await tester.enterText(find.byType(TextField).at(0), 'student@cs.du.ac.bd');
+    await tester.enterText(find.byType(TextField).at(1), 'password123');
+    await tester.ensureVisible(find.text('Sign In to Campus Network'));
+    await tester.tap(find.text('Sign In to Campus Network'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Verify Email'), findsOneWidget);
+    await tester.ensureVisible(find.text('Verify Email'));
+    await tester.tap(find.text('Verify Email'));
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.text('Verify University Email'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).first, '123456');
+    await tester.ensureVisible(find.text('Verify Email'));
+    await tester.tap(find.text('Verify Email'));
+    await tester.pumpAndSettle();
+
+    expect(auth.isAuthenticated, isTrue);
+    expect(auth.token, 'jwt-88');
+  });
+
+  test('requestPasswordReset handles 200 and 429; resetPassword handles 400 and 200 without saving JWT',
+      () async {
+    final storage = _FakeTokenStorage();
+    final api = _FakeApiService();
+    final auth = AuthProvider(api, tokenStorage: storage);
+
+    final reqOk = await auth.requestPasswordReset('student1@univ.edu');
+    expect(reqOk, isTrue);
+    expect(
+      auth.infoMessage,
+      'If an account exists for this email, a password reset code has been sent.',
+    );
+
+    api.forgotError = ApiException(
+      'Please wait 55 seconds before requesting a new OTP',
+      statusCode: 429,
+    );
+    final reqRateLimited = await auth.requestPasswordReset('student1@univ.edu');
+    expect(reqRateLimited, isFalse);
+    expect(auth.lastErrorStatusCode, 429);
+    expect(auth.errorMessage, 'Please wait 55 seconds before requesting a new OTP');
+
+    api.resetError = ApiException(
+      'Invalid verification OTP. 4 attempt(s) remaining.',
+      statusCode: 400,
+    );
+    final wrongOtp = await auth.resetPassword(
+      email: 'student1@univ.edu',
+      otp: '000000',
+      newPassword: 'newPassword123',
+    );
+    expect(wrongOtp, isFalse);
+    expect(auth.lastErrorStatusCode, 400);
+    expect(auth.errorMessage, 'Invalid verification OTP. 4 attempt(s) remaining.');
+    expect(auth.isAuthenticated, isFalse);
+    expect(storage.readToken(), isNull);
+
+    api.resetError = null;
+    final resetOk = await auth.resetPassword(
+      email: 'student1@univ.edu',
+      otp: '123456',
+      newPassword: 'newPassword123',
+    );
+    expect(resetOk, isTrue);
+    expect(auth.isAuthenticated, isFalse);
+    expect(auth.token, isNull);
+    expect(storage.readToken(), isNull);
+    expect(auth.isForgotPasswordOpen, isFalse);
+    expect(auth.prefilledLoginEmail, 'student1@univ.edu');
+    expect(
+      auth.infoMessage,
+      'Password reset successfully. You can now sign in with your new password.',
+    );
+  });
+
+  test('ApiService forgotPassword and resetPassword handle HTTP contracts', () async {
+    final mockClient = MockClient((request) async {
+      final path = request.url.path;
+      if (path.endsWith('/auth/forgot-password')) {
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        if (body['email'] == 'cooldown@univ.edu') {
+          return http.Response(
+            jsonEncode({
+              'success': false,
+              'message': 'Please wait 48 seconds before requesting a new OTP',
+              'data': null,
+            }),
+            429,
+          );
+        }
+        return http.Response(
+          jsonEncode({
+            'success': true,
+            'message':
+                'If an account exists for this email, a password reset code has been sent.',
+            'data': null,
+          }),
+          200,
+        );
+      }
+      if (path.endsWith('/auth/reset-password')) {
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        if (body['otp'] == '000000') {
+          return http.Response(
+            jsonEncode({
+              'success': false,
+              'message': 'Invalid verification OTP. 4 attempt(s) remaining.',
+              'data': null,
+            }),
+            400,
+          );
+        }
+        return http.Response(
+          jsonEncode({
+            'success': true,
+            'message':
+                'Password reset successfully. You can now sign in with your new password.',
+            'data': null,
+          }),
+          200,
+        );
+      }
+      return http.Response('{}', 404);
+    });
+
+    final api = ApiService(httpClient: mockClient);
+    final forgotMsg = await api.forgotPassword(email: 'student1@univ.edu');
+    expect(forgotMsg, contains('password reset code'));
+
+    expect(
+      () => api.forgotPassword(email: 'cooldown@univ.edu'),
+      throwsA(
+        isA<ApiException>()
+            .having((e) => e.statusCode, 'statusCode', 429)
+            .having((e) => e.message, 'message', contains('48 seconds')),
+      ),
+    );
+
+    expect(
+      () => api.resetPassword(
+        email: 'student1@univ.edu',
+        otp: '000000',
+        newPassword: 'newPassword123',
+      ),
+      throwsA(
+        isA<ApiException>()
+            .having((e) => e.statusCode, 'statusCode', 400)
+            .having((e) => e.message, 'message', contains('Invalid verification OTP')),
+      ),
+    );
+
+    final resetMsg = await api.resetPassword(
+      email: 'student1@univ.edu',
+      otp: '123456',
+      newPassword: 'newPassword123',
+    );
+    expect(resetMsg, contains('Password reset successfully'));
+  });
+
+  testWidgets(
+      'ForgotPassword flow accepts non-DU email, validates OTP & matching passwords, preserves inputs on 400, and returns to Sign In',
+      (WidgetTester tester) async {
+    final storage = _FakeTokenStorage();
+    final api = _FakeApiService();
+    final auth = AuthProvider(api, tokenStorage: storage);
+
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider(create: (_) => AppSettingsProvider()),
+          ChangeNotifierProvider<AuthProvider>.value(value: auth),
+        ],
+        child: const MaterialApp(home: AuthScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Forgot Password? visible on Sign In tab, hidden on Register tab
+    expect(find.text('Forgot Password?'), findsOneWidget);
+    await tester.tap(find.text('Register Account'));
+    await tester.pumpAndSettle();
+    expect(find.text('Forgot Password?'), findsNothing);
+
+    // Back to Sign In tab, type non-DU email, open Forgot Password
+    await tester.tap(find.text('Sign In'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).at(0), 'student1@univ.edu');
+    await tester.ensureVisible(find.text('Forgot Password?'));
+    await tester.tap(find.text('Forgot Password?'));
+    await tester.pump();
+    await tester.pump();
+
+    // Prefilled email on Stage 1
+    expect(find.text('Forgot Password'), findsOneWidget);
+    expect(find.text('student1@univ.edu'), findsOneWidget);
+
+    // Stage 1 -> Stage 2 for non-DU email
+    await tester.ensureVisible(find.text('Send Reset Code'));
+    await tester.tap(find.text('Send Reset Code'));
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.text('Reset Password'), findsNWidgets(2)); // Title + Button
+    expect(find.text('Resend Code (60s)'), findsOneWidget);
+    expect(
+      find.text('If an account exists for this email, a password reset code has been sent.'),
+      findsOneWidget,
+    );
+
+    // Validate short OTP
+    await tester.enterText(find.byType(TextField).at(0), '123');
+    await tester.ensureVisible(find.text('Reset Password').last);
+    await tester.tap(find.text('Reset Password').last);
+    await tester.pump();
+    expect(find.text('Please enter the 6-digit numeric reset code.'), findsOneWidget);
+
+    // Validate mismatched passwords
+    await tester.enterText(find.byType(TextField).at(0), '654321');
+    await tester.enterText(find.byType(TextField).at(1), 'newpass123');
+    await tester.enterText(find.byType(TextField).at(2), 'mismatch456');
+    await tester.ensureVisible(find.text('Reset Password').last);
+    await tester.tap(find.text('Reset Password').last);
+    await tester.pump();
+    expect(find.text('New password and confirmation do not match.'), findsOneWidget);
+
+    // Backend 400 wrong OTP keeps inputs intact
+    api.resetError = ApiException(
+      'Invalid verification OTP. 4 attempt(s) remaining.',
+      statusCode: 400,
+    );
+    await tester.enterText(find.byType(TextField).at(2), 'newpass123');
+    await tester.ensureVisible(find.text('Reset Password').last);
+    await tester.tap(find.text('Reset Password').last);
+    await tester.pump();
+    expect(find.text('Invalid verification OTP. 4 attempt(s) remaining.'), findsOneWidget);
+    expect(find.text('654321'), findsOneWidget);
+
+    // Valid OTP -> returns to Sign In tab with prefilled email and green success banner
+    api.resetError = null;
+    await tester.enterText(find.byType(TextField).at(0), '123456');
+    await tester.ensureVisible(find.text('Reset Password').last);
+    await tester.tap(find.text('Reset Password').last);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Sign In to Campus Network'), findsOneWidget);
+    expect(
+      find.text('Password reset successfully. You can now sign in with your new password.'),
+      findsOneWidget,
+    );
+    expect(find.text('student1@univ.edu'), findsOneWidget);
+    expect(auth.isAuthenticated, isFalse);
+    expect(storage.readToken(), isNull);
   });
 }

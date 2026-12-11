@@ -47,6 +47,9 @@ public class User {
     private BigDecimal rating = new BigDecimal("5.00");
     private boolean active = true;
 
+    @Column(name = "email_verified", nullable = false)
+    private boolean emailVerified = false;
+
     @Column(name = "created_at")
     private Instant createdAt = Instant.now();
 
@@ -82,6 +85,8 @@ public class User {
     public void setRating(BigDecimal rating) { this.rating = rating; }
     public boolean isActive() { return active; }
     public void setActive(boolean active) { this.active = active; }
+    public boolean isEmailVerified() { return emailVerified; }
+    public void setEmailVerified(boolean emailVerified) { this.emailVerified = emailVerified; }
     public Instant getCreatedAt() { return createdAt; }
     public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }
 }

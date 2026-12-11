@@ -457,6 +457,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           bgColor: AppTheme.primary.withValues(alpha: 0.14),
                           textColor: AppTheme.primary,
                         ),
+                        if (user.emailVerified)
+                          _badgeChip(
+                            icon: Icons.verified_outlined,
+                            iconColor: AppTheme.primary,
+                            label: 'Verified Email',
+                            bgColor: AppTheme.primary.withValues(alpha: 0.12),
+                            textColor: AppTheme.primary,
+                          ),
                       ],
                     ),
                   ],

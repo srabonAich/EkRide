@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:ekride_frontend/core/phone_validator.dart';
 import 'package:ekride_frontend/core/theme.dart';
+import 'package:ekride_frontend/core/university_email_validator.dart';
+import 'package:ekride_frontend/screens/forgot_password_screen.dart';
+import 'package:ekride_frontend/screens/otp_verification_screen.dart';
 import 'package:ekride_frontend/services/app_settings_provider.dart';
 import 'package:ekride_frontend/services/auth_provider.dart';
 
@@ -92,6 +95,11 @@ class _AuthScreenState extends State<AuthScreen> with SingleTickerProviderStateM
       auth.setValidationError('Please enter a valid email address.');
       return;
     }
+    final duEmailError = UniversityEmailValidator.validateForSignUp(email);
+    if (duEmailError != null) {
+      auth.setValidationError(duEmailError);
+      return;
+    }
     if (password.length < 6) {
       auth.setValidationError('Password must be at least 6 characters.');
       return;
@@ -116,6 +124,23 @@ class _AuthScreenState extends State<AuthScreen> with SingleTickerProviderStateM
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
+    if (auth.pendingVerificationEmail != null) {
+      return OtpVerificationScreen(
+        email: auth.pendingVerificationEmail!,
+        initialCooldownSeconds: auth.pendingInitialCooldownSeconds,
+      );
+    }
+    if (auth.isForgotPasswordOpen) {
+      return ForgotPasswordScreen(initialEmail: auth.forgotPasswordInitialEmail);
+    }
+    if (auth.prefilledLoginEmail != null) {
+      _loginEmailController.text = auth.consumePrefilledLoginEmail()!;
+      _loginPassController.clear();
+      if (_tabController.index != 0) {
+        _tabController.index = 0;
+      }
+    }
+
     final appSettings = context.watch<AppSettingsProvider>();
 
     final isDark = appSettings.isDarkMode;
@@ -271,14 +296,73 @@ class _AuthScreenState extends State<AuthScreen> with SingleTickerProviderStateM
                       borderRadius: BorderRadius.circular(10),
                       border: Border.all(color: AppTheme.danger.withValues(alpha: 0.4)),
                     ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            const Icon(Icons.error_outline, color: AppTheme.danger, size: 16),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                auth.errorMessage!,
+                                style: const TextStyle(color: AppTheme.danger, fontSize: 12),
+                              ),
+                            ),
+                          ],
+                        ),
+                        if (auth.requiresEmailVerification &&
+                            auth.unverifiedLoginEmail != null) ...[
+                          const SizedBox(height: 8),
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: TextButton.icon(
+                              onPressed: auth.isLoading
+                                  ? null
+                                  : () => auth.openVerificationForEmail(
+                                        auth.unverifiedLoginEmail!,
+                                      ),
+                              icon: const Icon(
+                                Icons.mark_email_read_outlined,
+                                size: 16,
+                                color: AppTheme.primary,
+                              ),
+                              label: const Text(
+                                'Verify Email',
+                                style: TextStyle(
+                                  color: AppTheme.primary,
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 12.5,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+
+                if (auth.infoMessage != null)
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    margin: const EdgeInsets.only(bottom: 16),
+                    decoration: BoxDecoration(
+                      color: AppTheme.primary.withValues(alpha: 0.15),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: AppTheme.primary.withValues(alpha: 0.45)),
+                    ),
                     child: Row(
                       children: [
-                        const Icon(Icons.error_outline, color: AppTheme.danger, size: 16),
+                        const Icon(Icons.check_circle_outline, color: AppTheme.primary, size: 16),
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
-                            auth.errorMessage!,
-                            style: const TextStyle(color: AppTheme.danger, fontSize: 12),
+                            auth.infoMessage!,
+                            style: const TextStyle(
+                              color: AppTheme.primary,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
                         ),
                       ],
@@ -321,7 +405,29 @@ class _AuthScreenState extends State<AuthScreen> with SingleTickerProviderStateM
           onToggleObscure: () => setState(() => _obscureLoginPass = !_obscureLoginPass),
           onSubmitted: (_) => _submitLogin(auth),
         ),
-        const SizedBox(height: 22),
+        const SizedBox(height: 6),
+        Align(
+          alignment: Alignment.centerRight,
+          child: TextButton(
+            onPressed: auth.isLoading
+                ? null
+                : () => auth.openForgotPassword(_loginEmailController.text.trim()),
+            style: TextButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+              minimumSize: Size.zero,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            child: Text(
+              appSettings.tr('forgot_password_link'),
+              style: const TextStyle(
+                color: AppTheme.primary,
+                fontWeight: FontWeight.w700,
+                fontSize: 12.5,
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 16),
         SizedBox(
           width: double.infinity,
           height: 48,
@@ -372,6 +478,20 @@ class _AuthScreenState extends State<AuthScreen> with SingleTickerProviderStateM
           isDark,
           enabled: !auth.isLoading,
           keyboardType: TextInputType.emailAddress,
+        ),
+        const SizedBox(height: 5),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: Padding(
+            padding: const EdgeInsets.only(left: 4),
+            child: Text(
+              'Official Dhaka university email (e.g., @du.ac.bd, @g.bracu.ac.bd, @northsouth.edu)',
+              style: TextStyle(
+                color: AppTheme.getTextMuted(isDark),
+                fontSize: 11,
+              ),
+            ),
+          ),
         ),
         const SizedBox(height: 12),
         _buildTextField(

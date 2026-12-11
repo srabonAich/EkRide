@@ -22,6 +22,7 @@ public class UserProfileDto {
     private final String profilePhotoUrl;
     private final Role role;
     private final BigDecimal rating;
+    private final boolean emailVerified;
     private final Instant createdAt;
 
     public UserProfileDto(
@@ -37,6 +38,7 @@ public class UserProfileDto {
             String profilePhotoUrl,
             Role role,
             BigDecimal rating,
+            boolean emailVerified,
             Instant createdAt) {
         this.id = id;
         this.email = email;
@@ -50,6 +52,7 @@ public class UserProfileDto {
         this.profilePhotoUrl = profilePhotoUrl;
         this.role = role;
         this.rating = rating;
+        this.emailVerified = emailVerified;
         this.createdAt = createdAt;
     }
 
@@ -67,6 +70,7 @@ public class UserProfileDto {
                 user.getProfilePhotoUrl(),
                 user.getRole(),
                 user.getRating(),
+                user.isEmailVerified(),
                 user.getCreatedAt());
     }
 
@@ -82,5 +86,6 @@ public class UserProfileDto {
     public String getProfilePhotoUrl() { return profilePhotoUrl; }
     public Role getRole() { return role; }
     public BigDecimal getRating() { return rating; }
+    public boolean isEmailVerified() { return emailVerified; }
     public Instant getCreatedAt() { return createdAt; }
 }

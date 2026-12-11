@@ -14,7 +14,7 @@ import java.util.Set;
 public class UpdateProfileRequest {
     private static final Set<String> RESTRICTED_FIELDS = Set.of(
             "password", "passwordHash", "password_hash", "role", "active", "isActive", "rating",
-            "profilePhotoUrl", "profile_photo_url"
+            "profilePhotoUrl", "profile_photo_url", "emailVerified", "email_verified"
     );
 
     @Size(max = 100, message = "Full name must not exceed 100 characters")
