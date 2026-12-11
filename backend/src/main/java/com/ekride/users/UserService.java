@@ -1,5 +1,6 @@
 package com.ekride.users;
 
+import com.ekride.messenger.service.ConversationService;
 import com.ekride.users.dto.UpdateProfileRequest;
 import com.ekride.users.dto.UserProfileDto;
 import com.ekride.users.validation.PhoneNumberUtils;
@@ -12,15 +13,24 @@ import org.springframework.web.multipart.MultipartFile;
 public class UserService {
     private final UserRepository userRepository;
     private final AvatarStorageService avatarStorageService;
+    private final ConversationService conversationService;
 
     public UserService(UserRepository userRepository) {
-        this(userRepository, null);
+        this(userRepository, null, null);
+    }
+
+    public UserService(UserRepository userRepository, AvatarStorageService avatarStorageService) {
+        this(userRepository, avatarStorageService, null);
     }
 
     @Autowired
-    public UserService(UserRepository userRepository, AvatarStorageService avatarStorageService) {
+    public UserService(
+            UserRepository userRepository,
+            AvatarStorageService avatarStorageService,
+            ConversationService conversationService) {
         this.userRepository = userRepository;
         this.avatarStorageService = avatarStorageService;
+        this.conversationService = conversationService;
     }
 
     public User getById(Long id) {
@@ -101,7 +111,9 @@ public class UserService {
             user.setEmergencyContact(normalizeOptionalText(request.getEmergencyContact()));
         }
 
-        return UserProfileDto.from(userRepository.save(user));
+        User saved = userRepository.save(user);
+        notifyConversationParticipants(userId);
+        return UserProfileDto.from(saved);
     }
 
     @Transactional
@@ -117,6 +129,7 @@ public class UserService {
         if (previousUrl != null && !previousUrl.equals(newUrl)) {
             avatarStorageService.deleteAvatarByUrl(previousUrl);
         }
+        notifyConversationParticipants(userId);
         return UserProfileDto.from(saved);
     }
 
@@ -129,7 +142,14 @@ public class UserService {
         if (avatarStorageService != null && previousUrl != null) {
             avatarStorageService.deleteAvatarByUrl(previousUrl);
         }
+        notifyConversationParticipants(userId);
         return UserProfileDto.from(saved);
+    }
+
+    private void notifyConversationParticipants(Long userId) {
+        if (conversationService != null) {
+            conversationService.broadcastParticipantProfileUpdated(userId);
+        }
     }
 
     @Transactional

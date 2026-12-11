@@ -9,6 +9,7 @@ class Participant {
   final String? studentId;
   final double rating;
   final String? avatarUrl;
+  final String? profilePhotoUrl;
   final bool online;
   final DateTime? lastSeenAt;
   final String role; // "PROVIDER" | "SEEKER"
@@ -26,6 +27,7 @@ class Participant {
     this.studentId,
     this.rating = 5.0,
     this.avatarUrl,
+    this.profilePhotoUrl,
     this.online = false,
     this.lastSeenAt,
     required this.role,
@@ -34,6 +36,16 @@ class Participant {
     this.lastReadMessageId,
     required this.active,
   });
+
+  String? get effectivePhotoUrl {
+    if (profilePhotoUrl != null && profilePhotoUrl!.trim().isNotEmpty) {
+      return profilePhotoUrl;
+    }
+    if (avatarUrl != null && avatarUrl!.trim().isNotEmpty) {
+      return avatarUrl;
+    }
+    return null;
+  }
 
   String get lastSeenFormatted {
     if (online) return 'Online';
@@ -59,6 +71,7 @@ class Participant {
       studentId: studentId,
       rating: rating,
       avatarUrl: avatarUrl,
+      profilePhotoUrl: profilePhotoUrl,
       online: online ?? this.online,
       lastSeenAt: lastSeenAt ?? this.lastSeenAt,
       role: role,
@@ -81,6 +94,7 @@ class Participant {
       studentId: json['studentId'] as String?,
       rating: json['rating'] != null ? (json['rating'] as num).toDouble() : 5.0,
       avatarUrl: json['avatarUrl'] as String?,
+      profilePhotoUrl: (json['profilePhotoUrl'] as String?) ?? (json['avatarUrl'] as String?),
       online: json['online'] as bool? ?? false,
       lastSeenAt: json['lastSeenAt'] != null
           ? DateTime.tryParse(json['lastSeenAt'].toString())

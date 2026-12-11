@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:ekride_frontend/models/chat_message.dart';
 import 'package:ekride_frontend/models/conversation.dart';
+import 'package:ekride_frontend/widgets/user_avatar.dart';
 
 class ChatGroupInfoSidebar extends StatefulWidget {
   final ConversationSummary conversation;
@@ -142,32 +143,21 @@ class _ChatGroupInfoSidebarState extends State<ChatGroupInfoSidebar> {
     Color textPrimary,
     Color textMuted,
   ) {
-    final initial = member.fullName.isNotEmpty ? member.fullName[0].toUpperCase() : 'U';
     return Column(
       children: [
         // 160px Profile Avatar matching ChatBox.txt profileAvatar
         Stack(
           children: [
-            Container(
-              width: 160,
-              height: 160,
-              decoration: const BoxDecoration(
-                shape: BoxShape.circle,
-                gradient: LinearGradient(
-                  colors: [Color(0xFF00A884), Color(0xFF0284C7)],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                ),
-              ),
-              child: Center(
-                child: Text(
-                  initial,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 56,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
+            UserAvatar(
+              fullName: member.fullName,
+              profilePhotoUrl: member.effectivePhotoUrl,
+              radius: 80,
+              textColor: Colors.white,
+              fontSize: 56,
+              gradient: const LinearGradient(
+                colors: [Color(0xFF00A884), Color(0xFF0284C7)],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
               ),
             ),
             Positioned(
@@ -377,7 +367,6 @@ class _ChatGroupInfoSidebarState extends State<ChatGroupInfoSidebar> {
           child: Column(
             children: activeMembers.map((member) {
               final isMe = member.userId == widget.currentUserId;
-              final initial = member.fullName.isNotEmpty ? member.fullName[0].toUpperCase() : 'U';
               return InkWell(
                 onTap: () => setState(() => _selectedMember = member),
                 borderRadius: BorderRadius.circular(10),
@@ -387,15 +376,15 @@ class _ChatGroupInfoSidebarState extends State<ChatGroupInfoSidebar> {
                     children: [
                       Stack(
                         children: [
-                          CircleAvatar(
+                          UserAvatar(
+                            fullName: member.fullName,
+                            profilePhotoUrl: member.effectivePhotoUrl,
                             radius: 20,
                             backgroundColor: member.role == 'PROVIDER'
                                 ? const Color(0xFF00A884)
                                 : const Color(0xFF0284C7),
-                            child: Text(
-                              initial,
-                              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
-                            ),
+                            textColor: Colors.white,
+                            fontSize: 15,
                           ),
                           Positioned(
                             bottom: 0,

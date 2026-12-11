@@ -8,6 +8,8 @@ class UserAvatar extends StatelessWidget {
   final double radius;
   final Color? backgroundColor;
   final Color? textColor;
+  final Gradient? gradient;
+  final double? fontSize;
 
   const UserAvatar({
     super.key,
@@ -16,6 +18,8 @@ class UserAvatar extends StatelessWidget {
     this.radius = 20,
     this.backgroundColor,
     this.textColor,
+    this.gradient,
+    this.fontSize,
   });
 
   @override
@@ -37,6 +41,7 @@ class UserAvatar extends StatelessWidget {
         height: size,
         child: Image.network(
           resolvedUrl,
+          key: ValueKey(resolvedUrl),
           fit: BoxFit.cover,
           errorBuilder: (_, __, ___) => _buildInitialsAvatar(initial, bg, fg),
         ),
@@ -45,6 +50,28 @@ class UserAvatar extends StatelessWidget {
   }
 
   Widget _buildInitialsAvatar(String initial, Color bg, Color fg) {
+    final textSize = fontSize ?? (radius * 0.85);
+    if (gradient != null) {
+      final size = radius * 2;
+      return Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          gradient: gradient,
+        ),
+        child: Center(
+          child: Text(
+            initial,
+            style: TextStyle(
+              color: fg,
+              fontSize: textSize,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+        ),
+      );
+    }
     return CircleAvatar(
       radius: radius,
       backgroundColor: bg,
@@ -52,7 +79,7 @@ class UserAvatar extends StatelessWidget {
         initial,
         style: TextStyle(
           color: fg,
-          fontSize: radius * 0.85,
+          fontSize: textSize,
           fontWeight: FontWeight.w900,
         ),
       ),

@@ -611,11 +611,17 @@ public class ConversationService {
         for (Message m : messages) {
             String senderName = null;
             String senderEmail = null;
+            String senderPhotoUrl = null;
             ParticipantRole senderRole = null;
             if (m.getSenderId() != null) {
                 User u = userCache.get(m.getSenderId());
                 senderName = u != null ? u.getFullName() : "Student #" + m.getSenderId();
                 senderEmail = u != null ? u.getEmail() : null;
+                if (u != null) {
+                    senderPhotoUrl = (u.getProfilePhotoUrl() != null && !u.getProfilePhotoUrl().isBlank())
+                            ? u.getProfilePhotoUrl()
+                            : u.getAvatarUrl();
+                }
                 senderRole = roleCache.get(m.getSenderId());
             }
 
@@ -623,9 +629,31 @@ public class ConversationService {
             AttachmentDto attDto = m.getAttachmentId() != null ? attachmentMap.get(m.getAttachmentId()) : null;
             List<ReactionDto> reacts = reactionMap.getOrDefault(m.getId(), new ArrayList<>());
 
-            dtoList.add(MessageDto.fromEntity(m, senderName, senderEmail, senderRole, status, attDto, reacts));
+            dtoList.add(MessageDto.fromEntity(m, senderName, senderEmail, senderPhotoUrl, senderRole, status, attDto, reacts));
         }
         return dtoList;
+    }
+
+    /**
+     * Broadcasts updated participant profile details (including profilePhotoUrl) to all active
+     * group chats the user belongs to so open browser tabs refresh immediately.
+     */
+    @Transactional(readOnly = true)
+    public void broadcastParticipantProfileUpdated(Long userId) {
+        if (userId == null) return;
+        List<ConversationParticipant> memberships = participantRepository.findByUserIdAndLeftAtIsNull(userId);
+        for (ConversationParticipant membership : memberships) {
+            Long convId = membership.getConversationId();
+            List<ConversationParticipant> participants = participantRepository.findByConversationId(convId);
+            List<ParticipantDto> dtos = new ArrayList<>();
+            for (ConversationParticipant cp : participants) {
+                User u = userRepository.findById(cp.getUserId()).orElse(null);
+                dtos.add(ParticipantDto.fromEntity(cp, u));
+            }
+            messagingTemplate.convertAndSend(
+                    "/topic/conversations/" + convId,
+                    ChatSocketEventDto.participantEvent(convId, dtos));
+        }
     }
 
     private MessageDto buildSingleMessageDto(Message m, User sender, ParticipantRole role, Long viewerId) {

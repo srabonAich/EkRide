@@ -89,6 +89,7 @@ class ChatMessage {
   final int? senderId;
   final String? senderName;
   final String? senderEmail;
+  final String? senderProfilePhotoUrl;
   final String? senderRole; // "PROVIDER" | "SEEKER"
   final String messageType; // "TEXT" | "FILE" | "SYSTEM"
   final String content;
@@ -108,6 +109,7 @@ class ChatMessage {
     this.senderId,
     this.senderName,
     this.senderEmail,
+    this.senderProfilePhotoUrl,
     this.senderRole,
     required this.messageType,
     required this.content,
@@ -149,6 +151,7 @@ class ChatMessage {
       senderId: senderId,
       senderName: senderName,
       senderEmail: senderEmail,
+      senderProfilePhotoUrl: senderProfilePhotoUrl,
       senderRole: senderRole,
       messageType: messageType,
       content: content ?? this.content,
@@ -177,6 +180,7 @@ class ChatMessage {
           : null,
       senderName: json['senderName'] as String?,
       senderEmail: json['senderEmail'] as String?,
+      senderProfilePhotoUrl: json['senderProfilePhotoUrl'] as String?,
       senderRole: json['senderRole'] as String?,
       messageType: json['messageType'] as String? ?? 'TEXT',
       content: json['content'] as String? ?? '',

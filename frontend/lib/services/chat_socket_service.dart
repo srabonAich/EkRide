@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:stomp_dart_client/stomp_dart_client.dart';
 import 'package:ekride_frontend/models/chat_message.dart';
+import 'package:ekride_frontend/models/conversation.dart';
 
 enum SocketConnectionState {
   connecting,
@@ -14,6 +15,7 @@ class ChatSocketEvent {
   final String eventType; // MESSAGE_CREATED, MESSAGE_EDITED, MESSAGE_DELETED, REACTION_UPDATED, MESSAGES_READ, PARTICIPANT_UPDATED
   final int conversationId;
   final ChatMessage? message;
+  final List<Participant>? participants;
   final int? readByUserId;
   final int? readUpToMessageId;
 
@@ -21,6 +23,7 @@ class ChatSocketEvent {
     required this.eventType,
     required this.conversationId,
     this.message,
+    this.participants,
     this.readByUserId,
     this.readUpToMessageId,
   });
@@ -33,6 +36,11 @@ class ChatSocketEvent {
           : int.tryParse(json['conversationId']?.toString() ?? '0') ?? 0,
       message: json['message'] != null
           ? ChatMessage.fromJson(Map<String, dynamic>.from(json['message']))
+          : null,
+      participants: json['participants'] != null
+          ? (json['participants'] as List)
+              .map((p) => Participant.fromJson(Map<String, dynamic>.from(p)))
+              .toList()
           : null,
       readByUserId: json['readByUserId'] != null
           ? (json['readByUserId'] is int

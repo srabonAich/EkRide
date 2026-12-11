@@ -74,10 +74,12 @@ class ChatProvider extends ChangeNotifier {
     }
   }
 
-  Future<void> loadConversations() async {
-    _isLoadingConversations = true;
-    _errorMessage = null;
-    notifyListeners();
+  Future<void> loadConversations({bool silent = false}) async {
+    if (!silent) {
+      _isLoadingConversations = true;
+      _errorMessage = null;
+      notifyListeners();
+    }
 
     try {
       final list = await apiService.getConversations();
@@ -99,7 +101,9 @@ class ChatProvider extends ChangeNotifier {
       _isLoadingConversations = false;
       notifyListeners();
     } catch (e) {
-      _errorMessage = e.toString().replaceAll('Exception: ', '');
+      if (!silent) {
+        _errorMessage = e.toString().replaceAll('Exception: ', '');
+      }
       _isLoadingConversations = false;
       notifyListeners();
     }
@@ -113,6 +117,7 @@ class ChatProvider extends ChangeNotifier {
     notifyListeners();
 
     socketService.subscribeToConversation(summary.id);
+    unawaited(loadConversations(silent: true));
 
     try {
       final history = await apiService.getMessages(summary.id);
@@ -374,7 +379,18 @@ class ChatProvider extends ChangeNotifier {
         break;
 
       case 'PARTICIPANT_UPDATED':
-        loadConversations();
+        if (event.participants != null && event.participants!.isNotEmpty) {
+          final idx = _conversations.indexWhere((c) => c.id == convId);
+          if (idx >= 0) {
+            _conversations[idx] = _conversations[idx].copyWith(
+              participants: event.participants,
+            );
+            if (_activeConversation?.id == convId) {
+              _activeConversation = _conversations[idx];
+            }
+          }
+        }
+        loadConversations(silent: true);
         break;
     }
 

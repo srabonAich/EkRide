@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
@@ -45,6 +46,14 @@ class _ChatRoomViewState extends State<ChatRoomView> {
 
   final Map<int, GlobalKey> _messageKeys = {};
   final Set<int> _seenMessageIds = {};
+
+  bool _needsInitialScrollToBottom = true;
+  bool _wasLoadingMessages = false;
+  bool _userHasScrolledUp = false;
+  bool _suppressAnimationsForInitialBatch = true;
+  int _lastRenderedMessageCount = 0;
+  int? _lastRenderedLastMessageId;
+  DateTime? _initialScrollSettleDeadline;
 
   ChatMessage? _replyingTo;
   ChatMessage? _editingMessage;
@@ -102,7 +111,8 @@ class _ChatRoomViewState extends State<ChatRoomView> {
     _textController.addListener(() {
       if (mounted) setState(() {});
     });
-    WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom(jump: true));
+    _scrollController.addListener(_onScrollChanged);
+    _resetScrollStateForNewConversation();
   }
 
   @override
@@ -112,8 +122,55 @@ class _ChatRoomViewState extends State<ChatRoomView> {
       _resetComposerState();
       _seenMessageIds.clear();
       _messageKeys.clear();
-      WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom(jump: true));
+      _resetScrollStateForNewConversation();
     }
+  }
+
+  void _resetScrollStateForNewConversation() {
+    _needsInitialScrollToBottom = true;
+    _wasLoadingMessages = false;
+    _userHasScrolledUp = false;
+    _suppressAnimationsForInitialBatch = true;
+    _lastRenderedMessageCount = 0;
+    _lastRenderedLastMessageId = null;
+    _initialScrollSettleDeadline = null;
+  }
+
+  void _onScrollChanged() {
+    if (!_scrollController.hasClients) return;
+    final pos = _scrollController.position;
+    _userHasScrolledUp = (pos.maxScrollExtent - pos.pixels) > 120.0;
+  }
+
+  void _performInitialScrollToBottom() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (!_userHasScrolledUp) {
+        _scrollToBottom(jump: true);
+      }
+      _suppressAnimationsForInitialBatch = false;
+    });
+    Future.delayed(const Duration(milliseconds: 120), () {
+      if (!mounted || _userHasScrolledUp) return;
+      final deadline = _initialScrollSettleDeadline;
+      if (deadline != null && DateTime.now().isBefore(deadline)) {
+        _scrollToBottom(jump: true);
+      }
+    });
+  }
+
+  void _nudgeBottomDuringInitialSettle() {
+    final deadline = _initialScrollSettleDeadline;
+    if (_userHasScrolledUp || deadline == null || !DateTime.now().isBefore(deadline)) {
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _userHasScrolledUp) return;
+      final d = _initialScrollSettleDeadline;
+      if (d != null && DateTime.now().isBefore(d)) {
+        _scrollToBottom(jump: true);
+      }
+    });
   }
 
   void _resetComposerState() {
@@ -136,6 +193,7 @@ class _ChatRoomViewState extends State<ChatRoomView> {
     _audioController.stop();
     _textController.dispose();
     _inChatSearchController.dispose();
+    _scrollController.removeListener(_onScrollChanged);
     _scrollController.dispose();
     _inputFocusNode.dispose();
     super.dispose();
@@ -410,13 +468,40 @@ class _ChatRoomViewState extends State<ChatRoomView> {
 
     final searchMatches = _computeSearchMatches(messages);
 
-    // Auto-scroll when new message arrives near bottom
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (_scrollController.hasClients &&
-          _scrollController.position.pixels >= _scrollController.position.maxScrollExtent - 100) {
-        _scrollToBottom();
+    if (chat.isLoadingMessages) {
+      _wasLoadingMessages = true;
+      _needsInitialScrollToBottom = true;
+      _suppressAnimationsForInitialBatch = true;
+    } else {
+      if (_wasLoadingMessages) {
+        _wasLoadingMessages = false;
+        _needsInitialScrollToBottom = true;
+        _userHasScrolledUp = false;
       }
-    });
+      if (messages.isNotEmpty) {
+        final lastId = messages.last.id;
+        if (_needsInitialScrollToBottom) {
+          _needsInitialScrollToBottom = false;
+          _userHasScrolledUp = false;
+          _lastRenderedMessageCount = messages.length;
+          _lastRenderedLastMessageId = lastId;
+          _initialScrollSettleDeadline =
+              DateTime.now().add(const Duration(milliseconds: 700));
+          _performInitialScrollToBottom();
+        } else if (messages.length > _lastRenderedMessageCount ||
+            lastId != _lastRenderedLastMessageId) {
+          _lastRenderedMessageCount = messages.length;
+          _lastRenderedLastMessageId = lastId;
+          final lastIsOwn = messages.last.senderId == widget.currentUserId;
+          if (!_userHasScrolledUp || lastIsOwn) {
+            WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom());
+          }
+        }
+      } else {
+        _lastRenderedMessageCount = 0;
+        _lastRenderedLastMessageId = null;
+      }
+    }
 
     return GestureDetector(
       behavior: HitTestBehavior.translucent,
@@ -955,39 +1040,65 @@ class _ChatRoomViewState extends State<ChatRoomView> {
       items.add(msg);
     }
 
-    return ListView.builder(
-      controller: _scrollController,
-      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-      itemCount: items.length,
-      itemBuilder: (ctx, idx) {
-        final item = items[idx];
-        if (item is String) {
-          return _buildDateSeparator(item, isDark, textMuted);
+    return NotificationListener<ScrollMetricsNotification>(
+      onNotification: (notification) {
+        final deadline = _initialScrollSettleDeadline;
+        if (!_userHasScrolledUp &&
+            deadline != null &&
+            DateTime.now().isBefore(deadline) &&
+            notification.metrics.pixels < notification.metrics.maxScrollExtent - 1.0) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted || _userHasScrolledUp) return;
+            final d = _initialScrollSettleDeadline;
+            if (d != null && DateTime.now().isBefore(d)) {
+              _scrollToBottom(jump: true);
+            }
+          });
         }
-        final msg = item as ChatMessage;
-        _messageKeys.putIfAbsent(msg.id, () => GlobalKey());
-
-        if (msg.isSystem) {
-          return _buildSystemMessage(msg, isDark, textMuted);
-        }
-
-        final isFirstRender = !_seenMessageIds.contains(msg.id);
-        _seenMessageIds.add(msg.id);
-
-        final isMatch = searchMatches.contains(msg.id);
-        final isFocusedMatch = searchMatches.isNotEmpty &&
-            searchMatches[_activeSearchMatchIdx % searchMatches.length] == msg.id;
-
-        return _buildMessageBubbleWrapper(
-          msg: msg,
-          animate: isFirstRender,
-          isSearchMatch: isMatch,
-          isFocusedSearchMatch: isFocusedMatch,
-          isDark: isDark,
-          textPrimary: textPrimary,
-          textMuted: textMuted,
-        );
+        return false;
       },
+      child: NotificationListener<UserScrollNotification>(
+        onNotification: (notification) {
+          if (notification.direction != ScrollDirection.idle) {
+            _initialScrollSettleDeadline = null;
+          }
+          return false;
+        },
+        child: ListView.builder(
+          controller: _scrollController,
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+          itemCount: items.length,
+          itemBuilder: (ctx, idx) {
+            final item = items[idx];
+            if (item is String) {
+              return _buildDateSeparator(item, isDark, textMuted);
+            }
+            final msg = item as ChatMessage;
+            _messageKeys.putIfAbsent(msg.id, () => GlobalKey());
+
+            if (msg.isSystem) {
+              return _buildSystemMessage(msg, isDark, textMuted);
+            }
+
+            final isFirstRender = !_seenMessageIds.contains(msg.id);
+            _seenMessageIds.add(msg.id);
+
+            final isMatch = searchMatches.contains(msg.id);
+            final isFocusedMatch = searchMatches.isNotEmpty &&
+                searchMatches[_activeSearchMatchIdx % searchMatches.length] == msg.id;
+
+            return _buildMessageBubbleWrapper(
+              msg: msg,
+              animate: !_suppressAnimationsForInitialBatch && isFirstRender,
+              isSearchMatch: isMatch,
+              isFocusedSearchMatch: isFocusedMatch,
+              isDark: isDark,
+              textPrimary: textPrimary,
+              textMuted: textMuted,
+            );
+          },
+        ),
+      ),
     );
   }
 
@@ -1476,6 +1587,12 @@ class _ChatRoomViewState extends State<ChatRoomView> {
             child: Image.network(
               viewUrl,
               fit: BoxFit.cover,
+              frameBuilder: (_, child, frame, __) {
+                if (frame != null) {
+                  _nudgeBottomDuringInitialSettle();
+                }
+                return child;
+              },
               loadingBuilder: (_, child, progress) {
                 if (progress == null) return child;
                 return const SizedBox(

@@ -14,6 +14,7 @@ public class MessageDto {
     private Long senderId;
     private String senderName;
     private String senderEmail;
+    private String senderProfilePhotoUrl;
     private ParticipantRole senderRole;
     private MessageType messageType;
     private String content;
@@ -37,12 +38,25 @@ public class MessageDto {
             String status,
             AttachmentDto file,
             List<ReactionDto> reactions) {
+        return fromEntity(message, senderName, senderEmail, null, senderRole, status, file, reactions);
+    }
+
+    public static MessageDto fromEntity(
+            Message message,
+            String senderName,
+            String senderEmail,
+            String senderProfilePhotoUrl,
+            ParticipantRole senderRole,
+            String status,
+            AttachmentDto file,
+            List<ReactionDto> reactions) {
         MessageDto dto = new MessageDto();
         dto.setId(message.getId());
         dto.setConversationId(message.getConversationId());
         dto.setSenderId(message.getSenderId());
         dto.setSenderName(senderName);
         dto.setSenderEmail(senderEmail);
+        dto.setSenderProfilePhotoUrl(senderProfilePhotoUrl);
         dto.setSenderRole(senderRole);
         dto.setMessageType(message.getMessageType());
         dto.setContent(message.getContent() != null ? message.getContent() : "");
@@ -89,6 +103,9 @@ public class MessageDto {
 
     public String getSenderEmail() { return senderEmail; }
     public void setSenderEmail(String senderEmail) { this.senderEmail = senderEmail; }
+
+    public String getSenderProfilePhotoUrl() { return senderProfilePhotoUrl; }
+    public void setSenderProfilePhotoUrl(String senderProfilePhotoUrl) { this.senderProfilePhotoUrl = senderProfilePhotoUrl; }
 
     public ParticipantRole getSenderRole() { return senderRole; }
     public void setSenderRole(ParticipantRole senderRole) { this.senderRole = senderRole; }

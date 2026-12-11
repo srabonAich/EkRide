@@ -5,6 +5,13 @@ import com.ekride.auth.dto.AuthRequest;
 import com.ekride.auth.dto.AuthResponse;
 import com.ekride.auth.dto.RegisterRequest;
 import com.ekride.common.ApiResponse;
+import com.ekride.messenger.dto.MessageDto;
+import com.ekride.messenger.dto.ParticipantDto;
+import com.ekride.messenger.model.ConversationParticipant;
+import com.ekride.messenger.model.Message;
+import com.ekride.messenger.model.MessageType;
+import com.ekride.messenger.model.ParticipantRole;
+import com.ekride.messenger.service.ConversationService;
 import com.ekride.security.JwtService;
 import com.ekride.users.dto.UpdateProfileRequest;
 import com.ekride.users.dto.UserProfileDto;
@@ -31,6 +38,7 @@ import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class AuthAndProfileTest {
@@ -285,5 +293,40 @@ class AuthAndProfileTest {
         UserProfileDto afterDelete = userService.deleteProfilePhoto(7L);
         assertNull(afterDelete.getProfilePhotoUrl());
         assertFalse(Files.exists(tempDir.resolve(secondFilename)));
+    }
+
+    @Test
+    @DisplayName("Messenger DTOs expose profilePhotoUrl and photo updates broadcast PARTICIPANT_UPDATED")
+    void messengerDtosAndBroadcastIncludeProfilePhotoUrl() {
+        User user = new User();
+        user.setId(2L);
+        user.setEmail("nusrat@univ.edu");
+        user.setFullName("Nusrat Jahan");
+        user.setProfilePhotoUrl("/uploads/avatars/nusrat.png");
+
+        ConversationParticipant cp = new ConversationParticipant(10L, 2L, ParticipantRole.SEEKER);
+        ParticipantDto participantDto = ParticipantDto.fromEntity(cp, user);
+        assertEquals("/uploads/avatars/nusrat.png", participantDto.getProfilePhotoUrl());
+        assertEquals("/uploads/avatars/nusrat.png", participantDto.getAvatarUrl());
+
+        Message msg = new Message();
+        msg.setId(55L);
+        msg.setConversationId(10L);
+        msg.setSenderId(2L);
+        msg.setMessageType(MessageType.TEXT);
+        msg.setContent("Hello");
+        MessageDto msgDto = MessageDto.fromEntity(
+                msg, "Nusrat Jahan", "nusrat@univ.edu", "/uploads/avatars/nusrat.png",
+                ParticipantRole.SEEKER, "read", null, null);
+        assertEquals("/uploads/avatars/nusrat.png", msgDto.getSenderProfilePhotoUrl());
+
+        ConversationService mockConversationService = Mockito.mock(ConversationService.class);
+        UserService wiredUserService = new UserService(userRepository, avatarStorageService, mockConversationService);
+        when(userRepository.findById(2L)).thenReturn(Optional.of(user));
+        when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        MockMultipartFile pngFile = new MockMultipartFile("file", "avatar.png", "image/png", MINIMAL_PNG);
+        wiredUserService.uploadProfilePhoto(2L, pngFile);
+        verify(mockConversationService).broadcastParticipantProfileUpdated(2L);
     }
 }

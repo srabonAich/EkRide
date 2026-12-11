@@ -16,6 +16,7 @@ public class ParticipantDto {
     private String studentId;
     private BigDecimal rating;
     private String avatarUrl;
+    private String profilePhotoUrl;
     private boolean online;
     private Instant lastSeenAt;
     private ParticipantRole role;
@@ -41,7 +42,11 @@ public class ParticipantDto {
             dto.setUniversity(user.getUniversity());
             dto.setStudentId(user.getStudentId());
             dto.setRating(user.getRating());
-            dto.setAvatarUrl(user.getAvatarUrl());
+            String effectivePhoto = (user.getProfilePhotoUrl() != null && !user.getProfilePhotoUrl().isBlank())
+                    ? user.getProfilePhotoUrl()
+                    : user.getAvatarUrl();
+            dto.setProfilePhotoUrl(effectivePhoto);
+            dto.setAvatarUrl(effectivePhoto);
             dto.setOnline(user.isOnline());
             dto.setLastSeenAt(user.getLastSeenAt());
         } else {
@@ -73,6 +78,9 @@ public class ParticipantDto {
 
     public String getAvatarUrl() { return avatarUrl; }
     public void setAvatarUrl(String avatarUrl) { this.avatarUrl = avatarUrl; }
+
+    public String getProfilePhotoUrl() { return profilePhotoUrl; }
+    public void setProfilePhotoUrl(String profilePhotoUrl) { this.profilePhotoUrl = profilePhotoUrl; }
 
     public boolean isOnline() { return online; }
     public void setOnline(boolean online) { this.online = online; }

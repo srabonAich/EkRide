@@ -186,7 +186,11 @@ class _MessengerScreenState extends State<MessengerScreen> {
                   isMobile: false,
                   onBack: null,
                   onToggleGroupInfo: () {
-                    setState(() => _showGroupInfoSidebar = !_showGroupInfoSidebar);
+                    final opening = !_showGroupInfoSidebar;
+                    setState(() => _showGroupInfoSidebar = opening);
+                    if (opening) {
+                      chat.loadConversations(silent: true);
+                    }
                   },
                   onToggleTheme: () => appSettings.toggleTheme(),
                   onOpenImageModal: (att) => setState(() => _modalImage = att),
@@ -256,7 +260,10 @@ class _MessengerScreenState extends State<MessengerScreen> {
           chat.clearActiveConversation();
           setState(() => _mobileView = 'chats');
         },
-        onToggleGroupInfo: () => setState(() => _mobileView = 'profile'),
+        onToggleGroupInfo: () {
+          setState(() => _mobileView = 'profile');
+          chat.loadConversations(silent: true);
+        },
         onToggleTheme: () => appSettings.toggleTheme(),
         onOpenImageModal: (att) => setState(() => _modalImage = att),
       );
