@@ -281,3 +281,12 @@ Run frontend Flutter tests:
 ```bash
 cd frontend && flutter test
 ```
+
+---
+
+## 9. Branch Overview
+
+- **`main`**: Base EkRide application featuring route-aware ride matching, transparent fare splitting, seat booking with pessimistic locking, live location tracking, and initial seed data (`V1`–`V2`).
+- **`auth_signup_signin_profile`**: Hardens stateless JWT authentication and CORS, adds dynamic Flutter Web sign-up/sign-in with persistent session restore, full student profile editing (`V4`), 11-digit Bangladesh phone validation/normalization, and profile photo upload/delete (`V5`).
+- **`feature/in-app-messenger`**: Implements real-time group chat for matched rides over STOMP WebSockets and REST (`V3`, `V6`–`V9`), supporting replies, edits, delete for me/everyone, emoji reactions, file/image/voice-note attachments, read receipts, and online presence.
+- **`demo-presentation`**: Merges `auth_signup_signin_profile` and `feature/in-app-messenger` for presentation with integration fixes, including Flyway migration alignment (`V4`–`V9`), live profile photo syncing in Group Chat Info and messages, and auto-scrolling to the latest chat message on open.
